@@ -78,6 +78,14 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   button.classList.remove('accept')
 
   try {
+    const mediaCheckbox = document.querySelector<HTMLInputElement>(
+      '#trackBackgroundMedia',
+    )
+    // Clear using the old client/bucket before changing identity or reloading.
+    await browser.runtime.sendMessage({
+      type: 'SET_MEDIA_CAPTURE',
+      enabled: mediaCheckbox?.checked ?? false,
+    })
     await setBrowserName(selectedBrowser)
     // Mark the name as explicitly chosen so the background repair in
     // getBrowser() never overrides it.
@@ -175,6 +183,14 @@ async function restoreOptions(): Promise<void> {
     if (serverPortInput && serverPort !== undefined) {
       serverPortInput.value = String(serverPort)
     }
+
+    const { trackBackgroundMedia } = await browser.storage.local.get(
+      'trackBackgroundMedia',
+    )
+    const mediaCheckbox = document.querySelector<HTMLInputElement>(
+      '#trackBackgroundMedia',
+    )
+    if (mediaCheckbox) mediaCheckbox.checked = trackBackgroundMedia === true
 
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')

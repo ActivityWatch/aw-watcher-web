@@ -5,6 +5,7 @@ import {
   sendInitialHeartbeat,
   tabActivatedListener,
   tabUpdatedListener,
+  windowFocusChangedListener,
 } from './heartbeat'
 import {
   getClient,
@@ -111,6 +112,10 @@ browser.tabs.onActivated.addListener(async (activeInfo) => {
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
+})
+browser.windows.onFocusChanged.addListener(async (windowId) => {
+  await clientReady
+  return windowFocusChangedListener(client)(windowId)
 })
 
 console.debug('Setting up URL in window title')

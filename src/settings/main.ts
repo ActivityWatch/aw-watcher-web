@@ -11,6 +11,8 @@ import {
   setProfileName,
   getStripUrlPath,
   setStripUrlPath,
+  getShowDomainTime,
+  setShowDomainTime,
 } from '../storage'
 import { detectBrowser } from '../background/helpers'
 
@@ -70,6 +72,9 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     await setHostname(hostname)
     await setProfileName(profileName)
     await setStripUrlPath(stripUrlPath)
+    await setShowDomainTime(
+      document.querySelector<HTMLInputElement>('#showDomainTime')!.checked,
+    )
     if (apiKey) {
       await setApiKey(apiKey)
     } else {
@@ -137,6 +142,9 @@ async function restoreOptions(): Promise<void> {
     if (stripUrlPathInput) {
       stripUrlPathInput.checked = await getStripUrlPath()
     }
+    const showDomainTime =
+      document.querySelector<HTMLInputElement>('#showDomainTime')
+    if (showDomainTime) showDomainTime.checked = await getShowDomainTime()
 
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')

@@ -290,11 +290,10 @@ export const heartbeatAlarmListener =
 export const tabActivatedListener =
   (client: AWClient) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
-    if (await shouldPauseForUnfocus()) return
-
     const now = new Date()
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
+      if (await shouldPauseForUnfocus()) return
       const [tab, tabCount] = await lookup
       console.debug('Sending heartbeat for tab activation', tab?.url)
       await heartbeat(client, tab, tabCount, now)
@@ -315,11 +314,10 @@ export const tabUpdatedListener =
     ) {
       return
     }
-    if (await shouldPauseForUnfocus()) return
-
     const now = new Date()
     const tabSnapshot = snapshotTab(tab)
     await queueHeartbeat(async () => {
+      if (await shouldPauseForUnfocus()) return
       const activeWindowTab = await getActiveWindowTab()
       if (activeWindowTab?.id !== tabId) return
 

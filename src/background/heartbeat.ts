@@ -219,6 +219,9 @@ async function heartbeat(
     // This activity ended at this observation, even if the new send fails.
     // Never re-close it at a later retry timestamp.
     await clearHeartbeatData()
+    // Until the replacement is confirmed, returning to the old page must
+    // start fresh rather than merge across this intervening activity.
+    resumeBoundaryPending = true
   }
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
   const sent = await sendHeartbeat(

@@ -19,6 +19,7 @@ import * as punycode from 'punycode.js'
 // Defaults to focused so behavior is unchanged until the setting is read.
 let isWindowFocused = true
 let focusRevision = 0
+let publishedFocusRevision = 0
 // Owned by heartbeatQueue. A skipped or failed resume must not consume this.
 let resumeBoundaryPending = false
 
@@ -38,14 +39,16 @@ export async function refreshWindowFocus(
     // after install). Assume focused so heartbeats are never stuck paused.
     focused = true
   }
-  // A newer event or poll owns focus now; never publish this stale result.
-  if (revision !== focusRevision) {
+  // Only a published observation supersedes this result. Starting another
+  // query does not make the cached focus any fresher.
+  if (revision < publishedFocusRevision) {
     // Reject the stale observation, not the caller's scheduled heartbeat.
-    // The newer event already reserved any transition boundary in the queue.
+    // The newer observation already reserved its boundary in the queue.
     onObserved?.(isWindowFocused, isWindowFocused)
     return isWindowFocused
   }
   const wasFocused = isWindowFocused
+  publishedFocusRevision = revision
   isWindowFocused = focused
   // Reserve any heartbeat boundary in the same turn that publishes focus.
   onObserved?.(wasFocused, focused)
@@ -59,7 +62,7 @@ async function shouldPauseForUnfocus(focused: boolean): Promise<boolean> {
 
 export const windowFocusChangedListener =
   (client: AWClient) => async (windowId: number) => {
-    ++focusRevision
+    publishedFocusRevision = ++focusRevision
     const wasFocused = isWindowFocused
     const focused = windowId !== browser.windows.WINDOW_ID_NONE
     isWindowFocused = focused

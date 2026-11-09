@@ -16,10 +16,12 @@ import { getIsConsentRequired, installAction } from './consent'
 import {
   getConsentStatus,
   getHostname,
+  getInstallDate,
   setBaseUrl,
   setConsentStatus,
   setEnabled,
   setHostname,
+  setInstallDate,
   waitForEnabled,
 } from '../storage'
 
@@ -51,6 +53,12 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
   const hostnameDetected = trackHostnameLookup(
     clientReady.then(() => autodetectHostname(client)),
   )
+  // Record install date once; legacy installs that never had this key get it set now.
+  const existing = await getInstallDate()
+  if (!existing) {
+    await setInstallDate(new Date())
+  }
+
   const { consent } = await getConsentStatus()
   const isConsentRequired = await getConsentRequired()
   if (installAction(isConsentRequired, consent) === 'enable') {

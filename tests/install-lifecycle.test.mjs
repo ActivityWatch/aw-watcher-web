@@ -131,6 +131,12 @@ function startBackground({
             trackHostnameLookup: (lookup) => lookup,
         },
         './consent': loadSource('background/consent.ts', {}),
+        './media': {
+            createMediaCapture: () => ({
+                async sample() {},
+                async settingsChanged() {},
+            }),
+        },
         '../storage': storage,
     })
     return {

@@ -100,6 +100,7 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             },
             trackHostnameLookup: (lookup) => lookup,
         },
+        './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,
     })

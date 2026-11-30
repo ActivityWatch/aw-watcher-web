@@ -138,7 +138,7 @@ async function resolveNudgeTrigger(): Promise<string> {
       if (ageDays < 14) {
         const baseUrl = await getBaseUrl()
         if (baseUrl) {
-          const hours = await getTrackedHoursFromAW(baseUrl)
+          const hours = await getTrackedHoursFromAW(baseUrl, installDate)
           if (hours >= 40) {
             return 'inapp-first-week'
           }
@@ -153,11 +153,20 @@ async function resolveNudgeTrigger(): Promise<string> {
 
 // Query total tracked time (seconds) from the AW web-watcher bucket for this host.
 // Best-effort: returns 0 on any network or parse failure.
-async function getTrackedHoursFromAW(baseUrl: string): Promise<number> {
+async function getTrackedHoursFromAW(
+  baseUrl: string,
+  installDate: Date,
+): Promise<number> {
   try {
     const bucketId = await getBucketId()
     const apiKey = await getApiKey()
-    const start = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString()
+    // The bucket survives uninstall/reinstall, so clamp the window to the
+    // install date; otherwise a reinstalling veteran with 14 days of prior
+    // history is misattributed as a first-week power user.
+    const fourteenDaysAgo = Date.now() - 14 * 24 * 60 * 60 * 1000
+    const start = new Date(
+      Math.max(fourteenDaysAgo, installDate.getTime()),
+    ).toISOString()
     // No limit parameter: both servers return all events by default, while
     // aw-server-rust types `limit` as u64, so -1 is not a valid value there.
     const url = `${baseUrl}/api/0/buckets/${encodeURIComponent(bucketId)}/events?start=${encodeURIComponent(start)}`

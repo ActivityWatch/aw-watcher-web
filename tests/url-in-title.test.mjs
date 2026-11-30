@@ -20,6 +20,7 @@ function chromiumPage({
     }
     const location = new URL(url)
     let rejectInjection = false
+    let hangInjection = false
     const settings = { urlInTitleDomainOnly: domainOnly }
     const storageChanged = event()
     const navigation = event()
@@ -55,6 +56,8 @@ function chromiumPage({
             executeScript: async ({ func, args, target }) => {
                 assert.equal(target.tabId, 7)
                 if (rejectInjection) throw Error('Cannot access this page')
+                // A renderer blocked by a dialog never settles the injection.
+                if (hangInjection) return new Promise(() => {})
                 // Serialization catches accidental closure references in injected code.
                 const result = vm.runInNewContext(
                     `(${func.toString()})(...args)`,
@@ -84,6 +87,9 @@ function chromiumPage({
         location,
         rejectInjection: () => {
             rejectInjection = true
+        },
+        hangInjection: () => {
+            hangInjection = true
         },
         // Heartbeats pass the tab URL they captured with the title.
         original: (snapshot = document.title, tabUrl = url) =>
@@ -133,6 +139,16 @@ function chromiumPage({
         // returns, because the background's disable cleanup cannot reach it.
         setEnabled: (value) => {
             settings.urlInTitle = value
+        },
+        // A real setting change also fires storage.onChanged in the content
+        // script; setEnabled alone models only the bfcache re-read.
+        notifyEnabled: async (value) => {
+            settings.urlInTitle = value
+            await storageChanged.emit(
+                { urlInTitle: { newValue: value } },
+                'local',
+            )
+            await flush()
         },
         pageShow: async (persisted = true) => {
             await pageShows.emit({ persisted })
@@ -186,6 +202,27 @@ test('restricted pages preserve natural hostname-like titles', async () => {
     const page = chromiumPage()
     page.rejectInjection()
     assert.equal(await page.original(), 'Report - example.com/')
+})
+
+test('an injection that never settles keeps the browser title instead of hanging', async () => {
+    const page = chromiumPage()
+    page.hangInjection()
+    // Captures are serialized in the heartbeat queue, so an unbounded wait
+    // would stall every later heartbeat. The sample keeps the reported title.
+    assert.equal(await page.original(), 'Report - example.com/')
+})
+
+test('a live content script drops its suffix when the option is turned off', async () => {
+    const page = chromiumPage({ title: 'Report', domainOnly: true })
+    await page.inject()
+    assert.equal(page.document.title, 'Report - example.com/')
+
+    // The background's injection-based cleanup can miss a document; the
+    // setting change must stop the script on its own.
+    await page.notifyEnabled(false)
+    assert.equal(page.document.title, 'Report')
+    await page.navigate('https://example.com/other')
+    assert.equal(page.document.title, 'Report')
 })
 
 test('a response from a navigated document does not rewrite the old event', async () => {

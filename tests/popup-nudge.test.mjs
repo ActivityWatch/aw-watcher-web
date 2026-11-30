@@ -12,6 +12,7 @@ function fixture({
     stall = false,
     unconfigured = false,
     local = {},
+    installDate = new Date(),
 } = {}) {
     const elements = new Map()
     class Element {
@@ -41,7 +42,7 @@ function fixture({
         getProfileName: async () => undefined,
         getApiKey: async () => (unconfigured ? undefined : apiKey),
         getBaseUrl: async () => 'http://localhost:5600',
-        getInstallDate: async () => new Date(),
+        getInstallDate: async () => installDate,
         getEnabled: async () => true,
         getSyncStatus: async () => ({}),
         getConsentStatus: async () => ({}),
@@ -186,6 +187,17 @@ test('keeps the timeout active until a stalled response body aborts', async () =
     f.expire()
     assert.equal(await pending, 'inapp-tenure')
     assert.equal(f.isCleared(), true)
+})
+
+test('clamps the query window to the install date', async () => {
+    const installDate = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000)
+    const f = fixture({ installDate })
+    await f.ready()
+    assert.equal(await f.popup.resolveNudgeTrigger(), 'inapp-first-week')
+    assert.equal(
+        f.requests.at(-1).url.searchParams.get('start'),
+        installDate.toISOString(),
+    )
 })
 
 test('falls back to tenure on HTTP and JSON failures', async () => {

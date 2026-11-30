@@ -278,6 +278,33 @@ test('port and pasted-URL hostname rules exclude the site', async () => {
     assert.equal(h.sent.length, 0)
 })
 
+test('fully-qualified (trailing-dot) hosts still match the exclusion', async () => {
+    const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+    h.setTab('https://private.example./secret')
+    await h.tick()
+    assert.equal(h.sent.length, 0)
+    assert.equal(h.previous, null)
+})
+
+test('url-prefix rules must be absolute http(s) URLs', () => {
+    const { parseUrlPrefix } = loadExclusions()
+    assert.equal(
+        parseUrlPrefix('https://example.com/private/'),
+        'https://example.com/private/',
+    )
+    assert.equal(parseUrlPrefix('http://example.com/'), 'http://example.com/')
+    for (const invalid of [
+        '',
+        'example.com/private/',
+        'www.example.com/secret',
+        'chrome://newtab/',
+        'ftp://example.com/',
+        'not a url',
+    ]) {
+        assert.equal(parseUrlPrefix(invalid), null, invalid)
+    }
+})
+
 test('*. hostname rules exclude subdomains but not suffix lookalikes', async () => {
     const h = harness({ hostnames: ['*.private.example'], urlPrefixes: [] })
     for (const url of [

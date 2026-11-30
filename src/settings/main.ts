@@ -13,7 +13,11 @@ import {
   setCaptureExclusions,
 } from '../storage'
 import { detectBrowser } from '../background/helpers'
-import { parseExclusionLines, parseHostnameRule } from '../capture-exclusions'
+import {
+  parseExclusionLines,
+  parseHostnameRule,
+  parseUrlPrefix,
+} from '../capture-exclusions'
 
 let optionsReady = false
 
@@ -85,6 +89,31 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     button.classList.add('error')
     return
   }
+  const prefixLines = parseExclusionLines(
+    document.querySelector<HTMLTextAreaElement>('#excludedUrlPrefixes')
+      ?.value ?? '',
+  )
+  const validPrefixes = prefixLines.filter(
+    (line) => parseUrlPrefix(line) !== null,
+  )
+  const invalidPrefixes = prefixLines.filter(
+    (line) => parseUrlPrefix(line) === null,
+  )
+  if (invalidPrefixes.length > 0) {
+    // Refuse to save prefixes that can never match the absolute tab URL: the
+    // user would otherwise believe the page is excluded while it keeps being
+    // sent.
+    if (exclusionWarning) {
+      exclusionWarning.textContent =
+        `Not saved — these URL-prefix lines are not absolute http(s) URLs: ` +
+        `${invalidPrefixes.join(', ')}. Include the scheme, like ` +
+        `https://example.com/private/.`
+      exclusionWarning.hidden = false
+    }
+    button.textContent = 'Fix URL prefixes'
+    button.classList.add('error')
+    return
+  }
   if (exclusionWarning) {
     exclusionWarning.textContent = ''
     exclusionWarning.hidden = true
@@ -93,10 +122,7 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   try {
     await setCaptureExclusions({
       hostnames: validHostnames,
-      urlPrefixes: parseExclusionLines(
-        document.querySelector<HTMLTextAreaElement>('#excludedUrlPrefixes')
-          ?.value ?? '',
-      ),
+      urlPrefixes: validPrefixes,
     })
     await setBrowserName(selectedBrowser)
     // Mark the name as explicitly chosen so the background repair in

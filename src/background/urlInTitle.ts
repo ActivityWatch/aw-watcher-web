@@ -235,6 +235,20 @@ function readOriginalTitle(
   return title
 }
 
+// A renderer blocked by a modal dialog or a long main-thread task never runs
+// the injected function, so the injection promise does not settle. Captures
+// run one at a time in the heartbeat queue, so an unbounded wait would stall
+// every later heartbeat; bound it and keep the browser's title instead.
+const INJECTION_TIMEOUT_MS = 1000
+
+function bounded<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 export async function originalTitle(
   tabId: number | undefined,
   url: string,
@@ -242,11 +256,17 @@ export async function originalTitle(
 ): Promise<string | undefined> {
   if (tabId === undefined || !(await pageTitlesHaveUrl())) return title
   try {
-    const results = await (globalThis as any).chrome.scripting.executeScript({
-      target: { tabId },
-      func: readOriginalTitle,
-      args: [url, title, WRITTEN_TITLE_ATTR],
-    })
+    const results = await bounded<{ result?: unknown }[]>(
+      (globalThis as any).chrome.scripting.executeScript({
+        target: { tabId },
+        func: readOriginalTitle,
+        args: [url, title, WRITTEN_TITLE_ATTR],
+      }),
+      INJECTION_TIMEOUT_MS,
+    )
+    // Timed out: keep the title the browser reported rather than drop the
+    // sample as stale, which would lose the event entirely.
+    if (results === undefined) return title
     return typeof results[0]?.result === 'string'
       ? results[0].result
       : undefined

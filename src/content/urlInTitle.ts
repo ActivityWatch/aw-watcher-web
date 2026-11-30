@@ -135,7 +135,20 @@ function start(): Controller | undefined {
   chrome?.runtime?.onMessage?.addListener(onMessage)
 
   const onStorageChanged = (changes: Record<string, unknown>, area: string) => {
-    if (area !== 'local' || !(DOMAIN_ONLY_KEY in changes)) return
+    if (area !== 'local') return
+    if (
+      URL_IN_TITLE_KEY in changes &&
+      !(changes[URL_IN_TITLE_KEY] as { newValue?: unknown } | undefined)
+        ?.newValue
+    ) {
+      // The background's disable cleanup injects into every tab, but it can
+      // miss a document (prerendered, mid-navigation, or one whose injection
+      // failed). React to the setting so a live script cannot keep adding the
+      // suffix, and with it the URL, after the option is turned off.
+      stop()
+      return
+    }
+    if (!(DOMAIN_ONLY_KEY in changes)) return
     readMode()
   }
   // Only the newest read may apply, so overlapping reads can't restore an

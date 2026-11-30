@@ -218,3 +218,78 @@ test('excluded URL with empty title still clears the remembered event', async ()
     assert.equal(h.sent.length, 2)
     assert.equal(h.sent[1].pulsetime, 0)
 })
+
+function loadExclusions() {
+    const filename = path.join(root, 'src/capture-exclusions.ts')
+    const exports = {}
+    const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+        compilerOptions: {
+            module: ts.ModuleKind.CommonJS,
+            target: ts.ScriptTarget.ES2020,
+            esModuleInterop: true,
+        },
+    }).outputText
+    vm.runInNewContext(output, { exports, URL })
+    return exports
+}
+
+test('hostname rules accept ports, pasted URLs, and *. subdomain wildcards', () => {
+    const { parseHostnameRule } = loadExclusions()
+    // Spread into this realm's objects: deepEqual is prototype-sensitive
+    // across vm contexts.
+    const rule = (input) => ({ ...parseHostnameRule(input) })
+    assert.deepEqual(rule('private.example'), {
+        hostname: 'private.example',
+        includeSubdomains: false,
+    })
+    assert.deepEqual(rule('PRIVATE.EXAMPLE:443'), {
+        hostname: 'private.example',
+        includeSubdomains: false,
+    })
+    assert.deepEqual(rule('https://private.example/'), {
+        hostname: 'private.example',
+        includeSubdomains: false,
+    })
+    assert.deepEqual(rule('*.private.example'), {
+        hostname: 'private.example',
+        includeSubdomains: true,
+    })
+    for (const invalid of [
+        '',
+        'not a host',
+        'private.example/path',
+        'https://private.example/secret/',
+        'chrome://newtab/',
+        'https://https://private.example',
+    ]) {
+        assert.equal(parseHostnameRule(invalid), null, invalid)
+    }
+})
+
+test('port and pasted-URL hostname rules exclude the site', async () => {
+    const h = harness({
+        hostnames: ['private.example:443', 'https://other.private.example/'],
+        urlPrefixes: [],
+    })
+    h.setTab('https://private.example/secret')
+    await h.tick()
+    h.setTab('https://other.private.example/x')
+    await h.tick()
+    assert.equal(h.sent.length, 0)
+})
+
+test('*. hostname rules exclude subdomains but not suffix lookalikes', async () => {
+    const h = harness({ hostnames: ['*.private.example'], urlPrefixes: [] })
+    for (const url of [
+        'https://private.example/a',
+        'https://a.b.private.example/c',
+    ]) {
+        h.setTab(url)
+        await h.tick()
+    }
+    assert.equal(h.sent.length, 0)
+    h.setTab('https://private.example.evil/')
+    await h.tick()
+    assert.equal(h.sent.length, 1)
+    assert.equal(h.sent[0].data.url, 'https://private.example.evil/')
+})

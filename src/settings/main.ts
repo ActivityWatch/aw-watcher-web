@@ -13,7 +13,7 @@ import {
   setCaptureExclusions,
 } from '../storage'
 import { detectBrowser } from '../background/helpers'
-import { parseExclusionLines } from '../capture-exclusions'
+import { parseExclusionLines, parseHostnameRule } from '../capture-exclusions'
 
 let optionsReady = false
 
@@ -59,12 +59,40 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   button.textContent = 'Saving...'
   button.classList.remove('accept')
 
+  const hostnameLines = parseExclusionLines(
+    document.querySelector<HTMLTextAreaElement>('#excludedHostnames')?.value ??
+      '',
+  )
+  const validHostnames = hostnameLines.filter(
+    (line) => parseHostnameRule(line) !== null,
+  )
+  const invalidHostnames = hostnameLines.filter(
+    (line) => parseHostnameRule(line) === null,
+  )
+  const exclusionWarning =
+    document.querySelector<HTMLParagraphElement>('#exclusionWarning')
+  if (invalidHostnames.length > 0) {
+    // Refuse to save rather than store rules that can never match: the user
+    // would otherwise believe the site is excluded while it keeps being sent.
+    if (exclusionWarning) {
+      exclusionWarning.textContent =
+        `Not saved — these hostname lines are not bare hosts: ` +
+        `${invalidHostnames.join(', ')}. Use a hostname like example.com ` +
+        `(optionally prefixed with *. for subdomains).`
+      exclusionWarning.hidden = false
+    }
+    button.textContent = 'Fix hostnames'
+    button.classList.add('error')
+    return
+  }
+  if (exclusionWarning) {
+    exclusionWarning.textContent = ''
+    exclusionWarning.hidden = true
+  }
+
   try {
     await setCaptureExclusions({
-      hostnames: parseExclusionLines(
-        document.querySelector<HTMLTextAreaElement>('#excludedHostnames')
-          ?.value ?? '',
-      ),
+      hostnames: validHostnames,
       urlPrefixes: parseExclusionLines(
         document.querySelector<HTMLTextAreaElement>('#excludedUrlPrefixes')
           ?.value ?? '',

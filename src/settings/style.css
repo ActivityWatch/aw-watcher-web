@@ -32,3 +32,7 @@ fieldset textarea {
   box-sizing: border-box;
   width: 100%;
 }
+
+.warning {
+  color: #b00020;
+}

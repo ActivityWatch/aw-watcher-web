@@ -99,14 +99,15 @@
           retain its normal heartbeat tail (up to 80 seconds).
         </p>
         <label for="excludedHostnames"
-          >Exact hostnames, one per line (subdomains must be listed
-          separately):</label
+          >Hostnames, one per line (a leading <code>*.</code> includes
+          subdomains; a port or <code>https://</code> prefix is ignored):</label
         >
         <textarea
           id="excludedHostnames"
           rows="3"
-          placeholder="private.example&#10;accounts.private.example"
+          placeholder="private.example&#10;*.example.org"
         ></textarea>
+        <p id="exclusionWarning" class="warning" hidden></p>
         <label for="excludedUrlPrefixes"
           >URL prefixes, one per line (literal and case-sensitive, not
           patterns):</label

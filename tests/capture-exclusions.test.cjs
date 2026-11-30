@@ -297,11 +297,36 @@ test('url-prefix rules must be absolute http(s) URLs', () => {
         '',
         'example.com/private/',
         'www.example.com/secret',
-        'chrome://newtab/',
+        'localhost:3000/private/',
+        'example.com:8080/private/',
+        'chrome:newtab',
+        'htps://example.com/',
         'ftp://example.com/',
         'not a url',
     ]) {
         assert.equal(parseUrlPrefix(invalid), null, invalid)
+    }
+})
+
+test('URL prefixes accept browser and file URLs that have no web host', () => {
+    const { parseUrlPrefix, isCaptureExcluded } = loadExclusions()
+    // `chrome://newtab/` is the example given in the README and settings page.
+    for (const [prefix, url] of [
+        ['chrome://newtab/', 'chrome://newtab/'],
+        ['edge://settings/', 'edge://settings/passwords'],
+        ['about:', 'about:config'],
+        ['file:///home/me/private/', 'file:///home/me/private/notes.txt'],
+        ['file:///home/me/my notes/', 'file:///home/me/my%20notes/a.txt'],
+        ['chrome-extension://abc/', 'chrome-extension://abc/page.html'],
+        ['moz-extension://abc/', 'moz-extension://abc/page.html'],
+        ['safari-web-extension://abc/', 'safari-web-extension://abc/page.html'],
+    ]) {
+        assert.equal(parseUrlPrefix(prefix), prefix, prefix)
+        assert.equal(
+            isCaptureExcluded(url, { hostnames: [], urlPrefixes: [prefix] }),
+            true,
+            prefix,
+        )
     }
 })
 

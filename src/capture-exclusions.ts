@@ -66,10 +66,24 @@ function canonicalPrefix(prefix: string): string {
   }
 }
 
-// A URL-prefix rule must be an absolute http(s) URL. A scheme-less line such as
-// `example.com/private/` can never match the browser's absolute tab URL, so it
-// returns null and the settings page warns instead of silently keeping the site
-// tracked.
+// Schemes that browsers report in tab URLs.
+const URL_PREFIX_SCHEMES = new Set([
+  'http:',
+  'https:',
+  'file:',
+  'about:',
+  'chrome:',
+  'edge:',
+  'chrome-extension:',
+  'moz-extension:',
+  'safari-web-extension:',
+])
+
+// A URL-prefix rule must be an absolute URL with one of those schemes. A
+// scheme-less line such as `example.com/private/` (or `localhost:3000/`, whose
+// "scheme" parses as `localhost:`) can never match the browser's absolute tab
+// URL, so it returns null and the settings page warns instead of silently
+// keeping the site tracked.
 export function parseUrlPrefix(prefix: string): string | null {
   const trimmed = prefix.trim()
   if (trimmed === '') return null
@@ -79,8 +93,10 @@ export function parseUrlPrefix(prefix: string): string | null {
   } catch {
     return null
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
-  if (!parsed.hostname) return null
+  if (!URL_PREFIX_SCHEMES.has(parsed.protocol)) return null
+  // Only `about:` URLs have no `//`; `chrome:newtab` would never match.
+  const rest = trimmed.slice(parsed.protocol.length)
+  if (parsed.protocol !== 'about:' && !rest.startsWith('//')) return null
   return trimmed
 }
 

@@ -105,9 +105,9 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     // sent.
     if (exclusionWarning) {
       exclusionWarning.textContent =
-        `Not saved — these URL-prefix lines are not absolute http(s) URLs: ` +
+        `Not saved — these URL-prefix lines are not full URLs: ` +
         `${invalidPrefixes.join(', ')}. Include the scheme, like ` +
-        `https://example.com/private/.`
+        `https://example.com/private/ or chrome://newtab/.`
       exclusionWarning.hidden = false
     }
     button.textContent = 'Fix URL prefixes'

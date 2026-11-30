@@ -69,7 +69,9 @@ Due to the above issue, a privacy notice must be displayed to comply with the Mo
 In the extension settings, optionally list hostnames (one per line) or
 literal, case-sensitive URL prefixes. For example, `private.example` excludes
 that hostname but not its subdomains; `*.private.example` includes them;
-`chrome://newtab/` excludes Chrome's new-tab page. A port (`private.example:443`)
+`chrome://newtab/` excludes Chrome's new-tab page. A URL prefix must include its
+scheme (`http`, `https`, `file`, `about`, `chrome`, `edge` or an extension
+scheme). A port (`private.example:443`)
 or a pasted `https://private.example` is accepted and normalized. Lines that do
 not reduce to a bare host are refused on save with a message rather than stored
 as rules that never match. Blank lists preserve normal tracking. These rules

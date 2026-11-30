@@ -21,6 +21,7 @@ function chromiumPage({
     const location = new URL(url)
     let rejectInjection = false
     let hangInjection = false
+    let lastInjection = null
     const settings = { urlInTitleDomainOnly: domainOnly }
     const storageChanged = event()
     const navigation = event()
@@ -53,7 +54,9 @@ function chromiumPage({
         },
         scripting: {
             registerContentScripts() {},
-            executeScript: async ({ func, args, target }) => {
+            executeScript: async (injection) => {
+                const { func, args, target } = injection
+                lastInjection = injection
                 assert.equal(target.tabId, 7)
                 if (rejectInjection) throw Error('Cannot access this page')
                 // A renderer blocked by a dialog never settles the injection.
@@ -91,6 +94,7 @@ function chromiumPage({
         hangInjection: () => {
             hangInjection = true
         },
+        lastInjection: () => lastInjection,
         // Heartbeats pass the tab URL they captured with the title.
         original: (snapshot = document.title, tabUrl = url) =>
             module.originalTitle(7, tabUrl, snapshot),
@@ -228,6 +232,27 @@ test('a hung injection strips the full URL in full-URL mode', async () => {
     assert.equal(page.document.title, 'Docs - https://example.com/docs?q=1')
     page.hangInjection()
     assert.equal(await page.original(), 'Docs')
+})
+
+test('a credential-bearing URL never reaches the title', async () => {
+    const page = chromiumPage({
+        url: 'https://user:secret@intranet.example/docs',
+        title: 'Docs',
+        domainOnly: false,
+    })
+    await page.inject()
+    // The URL's userinfo must not reach document.title (and from there the OS
+    // window title and browser history).
+    assert.equal(page.document.title, 'Docs - https://intranet.example/docs')
+    assert.ok(!page.document.title.includes('secret'))
+    // The recorded page title is the page's own, not the decorated one.
+    assert.equal(await page.original(), 'Docs')
+})
+
+test('the title read is injected immediately, not at document_idle', async () => {
+    const page = chromiumPage()
+    await page.original()
+    assert.equal(page.lastInjection().injectImmediately, true)
 })
 
 test('a live content script drops its suffix when the option is turned off', async () => {

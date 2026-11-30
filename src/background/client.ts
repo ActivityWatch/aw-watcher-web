@@ -82,7 +82,6 @@ export async function sendHeartbeat(
         err.response.status === 404 ||
         err.response.status === 429 ||
         err.response.status >= 500,
-      onFailedAttempt: () => setSyncStatus(false),
     },
   )
     .then(async () => {

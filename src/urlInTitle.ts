@@ -45,13 +45,22 @@ export function titleHost({
 }
 
 /**
+ * Drop the userinfo component of an absolute URL. A page loaded with embedded
+ * credentials would otherwise put them into the OS window title (readable by
+ * any local app, captured in screen shares, and recorded by aw-watcher-window)
+ * and into Chromium history.
+ */
+const withoutUserinfo = (href: string) =>
+  href.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1')
+
+/**
  * The text added to the title. In domain-only mode the host is followed by
  * `/`, so a rule matching `google.com/` won't match `google.com-evil.com`.
  */
 export const titleToken = (
   url: { href: string; hostname: string; host: string },
   domainOnly: boolean,
-) => (domainOnly ? `${titleHost(url)}/` : url.href)
+) => (domainOnly ? `${titleHost(url)}/` : withoutUserinfo(url.href))
 
 export const titleSuffix = (token: string) => ` - ${token}`
 

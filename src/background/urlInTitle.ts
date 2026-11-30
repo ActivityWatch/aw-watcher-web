@@ -247,7 +247,14 @@ const INJECTION_TIMEOUT_MS = 1000
  * (the injection timed out, so we cannot ask the document). The content script
  * appends exactly ` - <token>`, where the token is the full URL or the domain;
  * both are derivable from the tab URL. Returns the title unchanged when it
- * carries neither suffix, so page-authored text is never touched.
+ * carries neither suffix.
+ *
+ * Provenance is unavailable on this path, so a page-authored title that ends
+ * with exactly ` - <its own URL>` (or ` - <its own host>/`) is stripped as
+ * well. That is the deliberate trade-off: the alternative is recording the
+ * decorated title, which splits one page's activity across two titles on every
+ * timed-out capture. `injectImmediately` keeps this path rare, and the marker
+ * path (`readOriginalTitle`) preserves such text exactly.
  */
 function stripWrittenSuffix(title: string, url: string): string {
   let parsed: URL
@@ -283,6 +290,10 @@ export async function originalTitle(
         target: { tabId },
         func: readOriginalTitle,
         args: [url, title, WRITTEN_TITLE_ATTR],
+        // Run now instead of waiting for document_idle. A page still loading
+        // would otherwise push the read past the timeout, forcing the
+        // provenance-less `stripWrittenSuffix` path on ordinary captures.
+        injectImmediately: true,
       }),
       INJECTION_TIMEOUT_MS,
     )

@@ -30,8 +30,16 @@ function setSyncDate(date: string | undefined) {
 }
 
 async function openSettings() {
-  const platform = await browser.runtime.getPlatformInfo()
-  if (platform.os === 'android') {
+  let isAndroid = false
+  try {
+    const platform = await browser.runtime.getPlatformInfo()
+    isAndroid = platform.os === 'android'
+  } catch (error) {
+    // Fall back to the desktop path rather than leaving the button inert.
+    console.error('Failed to read platform info:', error)
+  }
+
+  if (isAndroid) {
     await browser.tabs.create({
       active: true,
       url: browser.runtime.getURL('src/settings/index.html'),

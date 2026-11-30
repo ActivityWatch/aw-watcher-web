@@ -124,6 +124,11 @@ function chromiumPage({
             await flush()
         },
         controller: () => page.context.__awUrlInTitle,
+        // Models an extension reload: the injected script keeps running but
+        // its runtime loses its id.
+        orphan: () => {
+            delete chrome.runtime.id
+        },
         holdReads: () => {
             pendingReads = []
             return pendingReads
@@ -204,12 +209,25 @@ test('restricted pages preserve natural hostname-like titles', async () => {
     assert.equal(await page.original(), 'Report - example.com/')
 })
 
-test('an injection that never settles keeps the browser title instead of hanging', async () => {
+test('an injection that never settles strips the known suffix instead of recording the URL', async () => {
     const page = chromiumPage()
     page.hangInjection()
     // Captures are serialized in the heartbeat queue, so an unbounded wait
-    // would stall every later heartbeat. The sample keeps the reported title.
-    assert.equal(await page.original(), 'Report - example.com/')
+    // would stall every later heartbeat. The reported title still carries our
+    // suffix, which must not be recorded as-is.
+    assert.equal(await page.original(), 'Report')
+})
+
+test('a hung injection strips the full URL in full-URL mode', async () => {
+    const page = chromiumPage({
+        url: 'https://example.com/docs?q=1',
+        title: 'Docs',
+        domainOnly: false,
+    })
+    await page.inject()
+    assert.equal(page.document.title, 'Docs - https://example.com/docs?q=1')
+    page.hangInjection()
+    assert.equal(await page.original(), 'Docs')
 })
 
 test('a live content script drops its suffix when the option is turned off', async () => {
@@ -561,6 +579,19 @@ test('a page restored from the back/forward cache drops its suffix when the opti
 
     // And it must stay stopped: a later URL change must not re-add the suffix.
     await page.navigate('https://example.com/other')
+    assert.equal(page.document.title, 'Report')
+})
+
+test('a page restored from the back/forward cache drops its suffix after an extension reload', async () => {
+    const page = chromiumPage({ title: 'Report', domainOnly: true })
+    await page.inject()
+    assert.equal(page.document.title, 'Report - example.com/')
+
+    // Reloading the extension orphans the injected script: chrome.storage now
+    // throws and no background cleanup can reach this document, so the bfcache
+    // path has to undo the write from the DOM marker.
+    page.orphan()
+    await page.pageShow()
     assert.equal(page.document.title, 'Report')
 })
 

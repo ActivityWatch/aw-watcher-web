@@ -1,6 +1,7 @@
 import browser from 'webextension-polyfill'
 import {
   titlePreface,
+  titleSuffix,
   titleToken,
   URL_CHANGED_MESSAGE,
   WRITTEN_TITLE_ATTR,
@@ -241,6 +242,27 @@ function readOriginalTitle(
 // every later heartbeat; bound it and keep the browser's title instead.
 const INJECTION_TIMEOUT_MS = 1000
 
+/**
+ * Removes a suffix this feature wrote from a title read without the DOM marker
+ * (the injection timed out, so we cannot ask the document). The content script
+ * appends exactly ` - <token>`, where the token is the full URL or the domain;
+ * both are derivable from the tab URL. Returns the title unchanged when it
+ * carries neither suffix, so page-authored text is never touched.
+ */
+function stripWrittenSuffix(title: string, url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return title
+  }
+  for (const token of [titleToken(parsed, false), titleToken(parsed, true)]) {
+    const suffix = titleSuffix(token)
+    if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
+  }
+  return title
+}
+
 function bounded<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<undefined>((resolve) => {
@@ -264,9 +286,12 @@ export async function originalTitle(
       }),
       INJECTION_TIMEOUT_MS,
     )
-    // Timed out: keep the title the browser reported rather than drop the
-    // sample as stale, which would lose the event entirely.
-    if (results === undefined) return title
+    // Timed out: the renderer is busy, so we cannot read the DOM marker. Do
+    // not record the browser-reported title as-is: with the feature on it is
+    // `<page title> - <token>`, and recording it would leak the URL (and break
+    // domain-only mode) while splitting the event against stripped samples.
+    // Strip a suffix we can recognise locally instead of dropping the sample.
+    if (results === undefined) return stripWrittenSuffix(title, url)
     return typeof results[0]?.result === 'string'
       ? results[0].result
       : undefined

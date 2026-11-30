@@ -168,6 +168,20 @@ test('page additions around an extension-written title retain their own suffix-l
     assert.equal(await page.original(), '(1) Report - example.com/ updated')
 })
 
+test('untitled pages keep the browser URL fallback instead of being dropped as stale', async () => {
+    const page = chromiumPage({
+        url: 'https://example.com/notes.txt',
+        title: '',
+    })
+    await page.inject()
+    // Chromium reports the URL as the tab title when the document has no
+    // <title>; that fallback must not be treated as a stale sample.
+    assert.equal(
+        await page.original('https://example.com/notes.txt'),
+        'https://example.com/notes.txt',
+    )
+})
+
 test('restricted pages preserve natural hostname-like titles', async () => {
     const page = chromiumPage()
     page.rejectInjection()

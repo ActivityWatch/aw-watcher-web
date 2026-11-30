@@ -223,6 +223,11 @@ function readOriginalTitle(
   ) {
     return title.replace(wrote, () => wrote.slice(0, -suffix.length))
   }
+  // An untitled page (plain text, raw JSON) keeps an empty document.title
+  // while Chromium reports the URL as the tab title. That fallback is the
+  // browser's, not a suffix we wrote, so keep it as the original instead of
+  // discarding the sample as stale.
+  if (document.title === '' && title !== '') return title
   // Navigation/title changes can race even an immediate capture, e.g. a
   // pushState in full-URL mode rewrites the suffix. Drop a stale sample whose
   // provenance is gone rather than guess from its suffix.

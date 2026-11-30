@@ -115,6 +115,14 @@ function start(): Controller | undefined {
   // setting when it does and undo the write if the option has been turned off.
   const onPageShow = (pageEvent: PageTransitionEvent) => {
     if (!pageEvent?.persisted) return
+    if (isOrphaned()) {
+      // The extension reloaded while this document sat in the back/forward
+      // cache. The runtime is gone, so chrome.storage throws synchronously and
+      // no background cleanup can reach us. Undo our write from the DOM marker
+      // instead of leaving the URL in the restored title.
+      stop()
+      return
+    }
     chrome?.storage?.local
       ?.get(URL_IN_TITLE_KEY)
       .then((items: Record<string, unknown>) => {

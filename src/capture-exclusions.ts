@@ -15,7 +15,14 @@ export function parseExclusionLines(text: string): string[] {
     .filter(Boolean)
 }
 
-const HOSTNAME_PATTERN = /^[a-z0-9.-]+$/
+// WHATWG keeps an IPv6 host bracketed (`[::1]`) and accepts `_` in labels, which
+// internal networks use (`my_host.lan`). Both are hosts the browser reports in
+// tab URLs, so a rule for them must be storable and matchable.
+const HOSTNAME_PATTERN = /^(?:[a-z0-9_.-]+|\[[0-9a-f:.]+\])$/
+
+function isIpv6Literal(hostname: string): boolean {
+  return hostname.startsWith('[') && hostname.endsWith(']')
+}
 
 // Normalize the forms a user may paste into the hostname box: a bare host, a
 // host with a port, or a full URL. A leading `*.` widens the rule to
@@ -45,7 +52,15 @@ export function parseHostnameRule(rule: string): HostnameRule | null {
   }
   const hostname = stripTrailingDot(parsed.hostname.toLowerCase())
   if (!HOSTNAME_PATTERN.test(hostname)) return null
-  if (!hostname.includes('.') && hostname !== 'localhost') return null
+  // A bracketed IPv6 literal has no dots; `localhost` and underscore hosts are
+  // the only single-label names worth allowing.
+  if (
+    !isIpv6Literal(hostname) &&
+    !hostname.includes('.') &&
+    hostname !== 'localhost'
+  ) {
+    return null
+  }
   return { hostname, includeSubdomains }
 }
 

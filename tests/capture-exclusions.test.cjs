@@ -271,6 +271,20 @@ test('hostname rules accept ports, pasted URLs, and *. subdomain wildcards', () 
         hostname: 'private.example',
         includeSubdomains: true,
     })
+    // WHATWG keeps IPv6 hosts bracketed and accepts `_` in labels; both are
+    // hosts the browser reports in tab URLs, so a rule for them must save.
+    assert.deepEqual(rule('[::1]:8080'), {
+        hostname: '[::1]',
+        includeSubdomains: false,
+    })
+    assert.deepEqual(rule('http://[::1]/'), {
+        hostname: '[::1]',
+        includeSubdomains: false,
+    })
+    assert.deepEqual(rule('my_host.lan'), {
+        hostname: 'my_host.lan',
+        includeSubdomains: false,
+    })
     for (const invalid of [
         '',
         'not a host',
@@ -281,6 +295,18 @@ test('hostname rules accept ports, pasted URLs, and *. subdomain wildcards', () 
     ]) {
         assert.equal(parseHostnameRule(invalid), null, invalid)
     }
+})
+
+test('IPv6 and underscore hostname rules exclude the site', async () => {
+    const h = harness({
+        hostnames: ['[::1]:8080', 'my_host.lan'],
+        urlPrefixes: [],
+    })
+    h.setTab('http://[::1]:8080/admin')
+    await h.tick()
+    h.setTab('http://my_host.lan/secret')
+    await h.tick()
+    assert.equal(h.sent.length, 0)
 })
 
 test('port and pasted-URL hostname rules exclude the site', async () => {

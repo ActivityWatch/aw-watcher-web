@@ -108,6 +108,16 @@ async function heartbeat(
     // heartbeat and the switch is lost — up to one heartbeat interval on
     // every switch into an excluded page. Sending previousData here leaks
     // nothing about the excluded tab.
+    //
+    // The pulsetime argument below is a *merge window*, not a duration: the
+    // server merges the heartbeat into the previous event only when
+    // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
+    // `last.duration = timestamp - last.timestamp` (see
+    // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
+    // `now - 1` therefore ends the permitted event one second before the
+    // switch; the window never extends it into the excluded interval. Passing
+    // 0 here would make the merge fail and insert a duplicate zero-duration
+    // event instead.
     const previousData = await getHeartbeatData()
     if (previousData && !isExcludedEvent(previousData, exclusions)) {
       console.debug(

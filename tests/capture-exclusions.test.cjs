@@ -47,7 +47,22 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
             },
         },
         '../storage': storage,
-        'deep-equal': (a, b) => JSON.stringify(a) === JSON.stringify(b),
+        // Order-insensitive like the real `deep-equal` the production code
+        // imports, so a field added in a different key order does not read as
+        // a data change here.
+        'deep-equal': (a, b) => {
+            const canonical = (value) =>
+                Array.isArray(value)
+                    ? value.map(canonical)
+                    : value && typeof value === 'object'
+                      ? Object.fromEntries(
+                            Object.keys(value)
+                                .sort()
+                                .map((k) => [k, canonical(value[k])]),
+                        )
+                      : value
+            return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
+        },
         'punycode.js': require('punycode.js'),
     }
     function load(filename) {

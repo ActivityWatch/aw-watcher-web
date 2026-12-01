@@ -145,10 +145,27 @@ test('tracked → excluded → same tracked URL starts a new pulse without repla
     assert.equal(h.previous, null)
     h.setTab('https://allowed.example/page', 'Allowed')
     await h.tick()
-    assert.equal(h.sent.length, 2)
-    assert.equal(h.sent[1].pulsetime, 0)
+    assert.equal(h.sent.length, 3)
+    assert.equal(h.sent[2].pulsetime, 0)
     await h.tick()
-    assert.equal(h.sent[2].pulsetime, 80)
+    assert.equal(h.sent[3].pulsetime, 80)
+})
+
+test('switching into an excluded page closes the permitted event first', async () => {
+    // Without a closing heartbeat the permitted event's duration stops at the
+    // previous heartbeat, losing up to one interval on every switch into an
+    // excluded page.
+    const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+    await h.tick()
+    h.setTab('https://private.example/secret', 'Secret')
+    await h.tick()
+    assert.equal(h.sent.length, 2)
+    assert.equal(h.sent[1].data.url, 'https://allowed.example/page')
+    assert.equal(h.sent[1].pulsetime, 80)
+    assert.ok(h.sent[1].timestamp < h.sent[0].timestamp + 60000)
+    assert.equal(h.previous, null)
+    // The closing send must not leak the excluded tab.
+    assert.ok(!h.logs.join('\n').includes('private.example'))
 })
 
 test('new rules exclude remembered data before previous-payload logging/replay', async () => {
@@ -172,8 +189,8 @@ test('queued exclusion transition retains ordering', async () => {
     h.setTab('https://allowed.example/page', 'Allowed')
     const returned = h.update()
     await Promise.all([excluded, returned])
-    assert.equal(h.sent.length, 2)
-    assert.equal(h.sent[1].pulsetime, 0)
+    assert.equal(h.sent.length, 3)
+    assert.equal(h.sent[2].pulsetime, 0)
     assert.ok(!h.logs.join('\n').includes('private.example'))
 })
 
@@ -215,8 +232,8 @@ test('excluded URL with empty title still clears the remembered event', async ()
     assert.equal(h.previous, null)
     h.setTab('https://allowed.example/page', 'Allowed')
     await h.tick()
-    assert.equal(h.sent.length, 2)
-    assert.equal(h.sent[1].pulsetime, 0)
+    assert.equal(h.sent.length, 3)
+    assert.equal(h.sent[2].pulsetime, 0)
 })
 
 function loadExclusions() {

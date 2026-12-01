@@ -11,7 +11,7 @@ import {
   setHeartbeatData,
 } from '../storage'
 import deepEqual from 'deep-equal'
-import { isCaptureExcluded } from '../capture-exclusions'
+import { CaptureExclusions, isCaptureExcluded } from '../capture-exclusions'
 import * as punycode from 'punycode.js'
 
 function decodeURL(url: string): string {
@@ -36,6 +36,22 @@ function decodeURL(url: string): string {
   } catch (e) {
     console.error('Error decoding URL:', e)
     return url
+  }
+}
+
+// Stored URLs use Unicode hosts for display. Also re-check the browser's
+// ASCII-host representation so newly added punycode prefixes stop replay.
+function isExcludedEvent(
+  data: IEvent['data'] | null | undefined,
+  exclusions: CaptureExclusions,
+): boolean {
+  if (!data || typeof data.url !== 'string') return false
+  if (isCaptureExcluded(data.url, exclusions)) return true
+  try {
+    return isCaptureExcluded(new URL(data.url).href, exclusions)
+  } catch {
+    // Malformed historical URLs have no canonical representation.
+    return false
   }
 }
 
@@ -86,6 +102,25 @@ async function heartbeat(
 
   const exclusions = await getCaptureExclusions()
   if (isCaptureExcluded(tab.url, exclusions)) {
+    // Close the previous event before the gap. Without this, the last
+    // heartbeat for the permitted page stays at its previous timestamp and
+    // nothing later merges into it, so the permitted time between that
+    // heartbeat and the switch is lost — up to one heartbeat interval on
+    // every switch into an excluded page. Sending previousData here leaks
+    // nothing about the excluded tab.
+    const previousData = await getHeartbeatData()
+    if (previousData && !isExcludedEvent(previousData, exclusions)) {
+      console.debug(
+        `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
+      )
+      await sendHeartbeat(
+        client,
+        await getBucketId(),
+        new Date(now.getTime() - 1),
+        previousData,
+        config.heartbeat.intervalInSeconds + 20,
+      )
+    }
     // null is a persisted gap marker: even returning to the same URL must
     // start a fresh pulse, not extend the event across excluded time.
     await setHeartbeatData(null)
@@ -121,22 +156,7 @@ async function heartbeat(
     data.tab_group_color = group.color
   }
   const previousData = await getHeartbeatData()
-  // Stored URLs use Unicode hosts for display. Also re-check the browser's
-  // ASCII-host representation so newly added punycode prefixes stop replay.
-  let previousExcluded = false
-  if (previousData && typeof previousData.url === 'string') {
-    previousExcluded = isCaptureExcluded(previousData.url, exclusions)
-    if (!previousExcluded) {
-      try {
-        previousExcluded = isCaptureExcluded(
-          new URL(previousData.url).href,
-          exclusions,
-        )
-      } catch {
-        // Malformed historical URLs have no canonical representation.
-      }
-    }
-  }
+  const previousExcluded = isExcludedEvent(previousData, exclusions)
   if (previousData && !previousExcluded && !deepEqual(previousData, data)) {
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,

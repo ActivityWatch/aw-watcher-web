@@ -345,3 +345,30 @@ test('*. hostname rules exclude subdomains but not suffix lookalikes', async () 
     assert.equal(h.sent.length, 1)
     assert.equal(h.sent[0].data.url, 'https://private.example.evil/')
 })
+
+test('hostname rules exclude reader-view, view-source and blob tabs', async () => {
+    const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+    for (const url of [
+        'about:reader?url=https%3A%2F%2Fprivate.example%2Farticle',
+        'view-source:https://private.example/page',
+        'blob:https://private.example/6b1f0f5e-1f7a-4b6e-9f2b-2f0d1b1c9e77',
+    ]) {
+        h.setTab(url)
+        await h.tick()
+    }
+    assert.equal(h.sent.length, 0)
+})
+
+test('a url prefix also covers the wrapped url in a reader-view tab', async () => {
+    const h = harness({
+        hostnames: [],
+        urlPrefixes: ['https://private.example/'],
+    })
+    h.setTab('about:reader?url=https%3A%2F%2Fprivate.example%2Farticle')
+    await h.tick()
+    assert.equal(h.sent.length, 0)
+    // An unrelated host in reader view is still recorded.
+    h.setTab('about:reader?url=https%3A%2F%2Fallowed.example%2Farticle')
+    await h.tick()
+    assert.equal(h.sent.length, 1)
+})

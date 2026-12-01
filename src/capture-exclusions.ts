@@ -100,30 +100,72 @@ export function parseUrlPrefix(prefix: string): string | null {
   return trimmed
 }
 
+// Browsers report some tabs as a non-special scheme that *wraps* another URL:
+// Firefox Reader View (`about:reader?url=…`), `view-source:https://…` and
+// `blob:https://…`. `new URL()` gives those an empty hostname, so a hostname
+// rule for the wrapped site would never match and the tab's URL and title
+// would be recorded despite the exclusion. Return the underlying URL too.
+function unwrapUrl(url: string): string | null {
+  if (url.startsWith('view-source:')) {
+    const inner = url.slice('view-source:'.length)
+    return inner === '' ? null : inner
+  }
+  if (url.startsWith('blob:')) {
+    const inner = url.slice('blob:'.length)
+    return inner === '' ? null : inner
+  }
+  if (url.startsWith('about:reader')) {
+    const query = url.indexOf('?')
+    if (query === -1) return null
+    for (const pair of url.slice(query + 1).split('&')) {
+      const eq = pair.indexOf('=')
+      if (eq === -1) continue
+      if (pair.slice(0, eq) !== 'url') continue
+      try {
+        return decodeURIComponent(pair.slice(eq + 1)) || null
+      } catch {
+        return null
+      }
+    }
+    return null
+  }
+  return null
+}
+
+function candidateUrls(url: string): string[] {
+  const inner = unwrapUrl(url)
+  return inner === null ? [url] : [url, inner]
+}
+
 export function isCaptureExcluded(
   url: string,
   rules: CaptureExclusions,
 ): boolean {
-  if (
-    rules.urlPrefixes.some(
-      (prefix) =>
-        prefix !== '' &&
-        (url.startsWith(prefix) || url.startsWith(canonicalPrefix(prefix))),
-    )
-  ) {
-    return true
-  }
-  try {
-    const hostname = stripTrailingDot(new URL(url).hostname.toLowerCase())
-    return rules.hostnames.some((rule) => {
-      const parsedRule = parseHostnameRule(rule)
-      if (!parsedRule) return false
-      return parsedRule.includeSubdomains
-        ? hostname === parsedRule.hostname ||
-            hostname.endsWith(`.${parsedRule.hostname}`)
-        : hostname === parsedRule.hostname
-    })
-  } catch {
-    return false
-  }
+  return candidateUrls(url).some((candidate) => {
+    if (
+      rules.urlPrefixes.some(
+        (prefix) =>
+          prefix !== '' &&
+          (candidate.startsWith(prefix) ||
+            candidate.startsWith(canonicalPrefix(prefix))),
+      )
+    ) {
+      return true
+    }
+    try {
+      const hostname = stripTrailingDot(
+        new URL(candidate).hostname.toLowerCase(),
+      )
+      return rules.hostnames.some((rule) => {
+        const parsedRule = parseHostnameRule(rule)
+        if (!parsedRule) return false
+        return parsedRule.includeSubdomains
+          ? hostname === parsedRule.hostname ||
+              hostname.endsWith(`.${parsedRule.hostname}`)
+          : hostname === parsedRule.hostname
+      })
+    } catch {
+      return false
+    }
+  })
 }

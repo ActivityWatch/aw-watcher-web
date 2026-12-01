@@ -214,6 +214,50 @@ test('a successful close followed by a failed new heartbeat does not extend the 
     assert.equal(previous.title, 'New')
 })
 
+test('a failed close drops the stale context instead of re-sending it later', async () => {
+    let previous = { url: 'https://old.example/', title: 'Old' }
+    const tab = { id: 1, url: 'https://new.example/', title: 'New' }
+    const sent = []
+    const outcomes = [false, true]
+    const { sendInitialHeartbeat } = loadModule('src/background/heartbeat.ts', {
+        'webextension-polyfill': {},
+        './urlInTitle': {
+            originalTitle: async (_id, _url, title) => title,
+        },
+        './client': {
+            getBucketId: async () => 'test',
+            sendHeartbeat: async (_client, _bucket, _time, data) => {
+                sent.push(data.title)
+                return outcomes.shift()
+            },
+        },
+        './helpers': {
+            getTabGroup: async () => undefined,
+            getActiveWindowTab: async () => tab,
+            getTabs: async () => [tab],
+        },
+        '../storage': {
+            getEnabled: async () => true,
+            getProfileName: async () => undefined,
+            getHeartbeatData: async () => previous,
+            clearHeartbeatData: async () => {
+                previous = undefined
+            },
+            setHeartbeatData: async (data) => {
+                previous = data
+            },
+        },
+    })
+    // First heartbeat: the close of "Old" fails. The context must still be
+    // dropped, otherwise the next heartbeat re-sends "Old" with a timestamp
+    // from the time the user was already on "New".
+    await sendInitialHeartbeat({})
+    assert.equal(previous, undefined)
+    await sendInitialHeartbeat({})
+    assert.deepEqual(sent, ['Old', 'New'])
+    assert.equal(previous.title, 'New')
+})
+
 test('queued events capture original titles before waiting for network delivery', async () => {
     let previous
     let release

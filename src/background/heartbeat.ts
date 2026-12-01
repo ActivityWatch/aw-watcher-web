@@ -120,10 +120,13 @@ async function heartbeat(
       previousData,
       config.heartbeat.intervalInSeconds + 20,
     )
-    if (!sent) return
-    // This context is closed even if sending the next one fails. Never extend
-    // it a second time when a later heartbeat retries the new activity.
+    // The previous context is closed whether or not its closing send landed.
+    // Re-sending it from a later heartbeat would stamp it with the time of a
+    // *different* activity, extending an old event into a period the user
+    // spent elsewhere (or creating a spurious one). If this send failed, the
+    // previous activity simply ends at its last successful heartbeat.
     await clearHeartbeatData()
+    if (!sent) return
   }
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
   const sent = await sendHeartbeat(

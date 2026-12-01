@@ -425,6 +425,30 @@ test('full-URL mode appends the whole URL and recovers the page title', async ()
     assert.equal(await page.original(), 'Docs')
 })
 
+test('a truncated tab title still recovers the page title in full-URL mode', async () => {
+    // Chromium reports at most 4096 title chars. A long URL pushes the written
+    // marker past that cut, so the reported title is a prefix of document.title
+    // and neither the marker match nor the equality fallback applies.
+    const longUrl = `https://example.com/dashboard?state=${'x'.repeat(4200)}`
+    const page = chromiumPage({
+        url: longUrl,
+        title: 'Dashboard',
+        domainOnly: false,
+    })
+    await page.inject()
+    assert.ok(page.document.title.length > 4096)
+    const reported = page.document.title.slice(0, 4096)
+    assert.equal(await page.original(reported, longUrl), 'Dashboard')
+})
+
+test('a short reported title is not treated as a truncation', async () => {
+    const page = chromiumPage({ domainOnly: false })
+    await page.inject()
+    // A genuine race where the reported title is an unrelated prefix must
+    // still be dropped as stale, not rewritten from the document title.
+    assert.equal(await page.original('Report', page.location.href), undefined)
+})
+
 test('full-URL mode follows in-page navigation without a title change', async () => {
     const page = chromiumPage({ title: 'App', domainOnly: false })
     await page.inject()

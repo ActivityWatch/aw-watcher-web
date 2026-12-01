@@ -215,14 +215,29 @@ function readOriginalTitle(
   } catch {
     written = undefined
   }
+  // Chromium truncates the title it reports for a tab at kMaxTitleChars while
+  // document.title keeps the full string. In full-URL mode a long URL (Kibana
+  // or Grafana state URLs, SAML redirects) pushes the written marker past that
+  // cut, so both `includes(wrote)` and the equality fallback below fail and the
+  // page goes silently unrecorded. A reported title at exactly the cut that
+  // prefixes the document title is that truncation, not another document, so
+  // compare against the full title.
+  // 4096 is Chromium's kMaxTitleChars. It is inlined because this function is
+  // serialized into the page, so it cannot close over module constants.
+  const reported =
+    title.length === 4096 &&
+    document.title.length > title.length &&
+    document.title.startsWith(title)
+      ? document.title
+      : title
   const { title: wrote, suffix } = written ?? {}
   if (
     typeof wrote === 'string' &&
     typeof suffix === 'string' &&
     wrote.endsWith(suffix) &&
-    title.includes(wrote)
+    reported.includes(wrote)
   ) {
-    return title.replace(wrote, () => wrote.slice(0, -suffix.length))
+    return reported.replace(wrote, () => wrote.slice(0, -suffix.length))
   }
   // An untitled page (plain text, raw JSON) keeps an empty document.title
   // while Chromium reports the URL as the tab title. That fallback is the
@@ -232,8 +247,8 @@ function readOriginalTitle(
   // Navigation/title changes can race even an immediate capture, e.g. a
   // pushState in full-URL mode rewrites the suffix. Drop a stale sample whose
   // provenance is gone rather than guess from its suffix.
-  if (document.title !== title) return undefined
-  return title
+  if (document.title !== reported) return undefined
+  return reported
 }
 
 // A renderer blocked by a modal dialog or a long main-thread task never runs

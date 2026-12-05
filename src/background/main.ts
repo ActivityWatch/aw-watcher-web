@@ -43,8 +43,9 @@ const clientReady = loadApiKey(client)
 // Start the consent check at module load, not inside onInstalled: startup and
 // browser events can run before that listener finishes (or even starts).
 const consentReady = (async () => {
-  const { consent } = await getConsentStatus()
   const isConsentRequired = await getConsentRequired()
+  // An existing consent page may be accepted while managed storage is pending.
+  const { consent } = await getConsentStatus()
   if (installAction(isConsentRequired, consent) === 'show-consent') {
     await setConsentStatus({ consent, required: true })
     await setEnabled(false)

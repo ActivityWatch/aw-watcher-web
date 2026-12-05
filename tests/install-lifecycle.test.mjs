@@ -196,6 +196,31 @@ for (const reason of ['install', 'update']) {
     })
 }
 
+test('Firefox acceptance during the managed read is preserved', async () => {
+    let resolveManaged
+    const managed = new Promise((resolve) => {
+        resolveManaged = resolve
+    })
+    const background = startBackground({
+        enabled: true,
+        requireConsent: true,
+        managed,
+    })
+    await flush()
+    await background.storage.setConsentStatus({ consent: true, required: true })
+    await background.storage.setEnabled(true)
+    resolveManaged({})
+    await flush()
+    assert.equal(background.state.consent, true)
+    assert.equal(background.state.enabled, true)
+    assert.deepEqual(background.enabledWrites, [true])
+    assert.ok(
+        background.collectionCalls.some(
+            (call) => call.name === 'initial' && call.enabled,
+        ),
+    )
+})
+
 test('Firefox startup without onInstalled also waits for consent and stays paused', async () => {
     let resolveManaged
     const managed = new Promise((resolve) => {

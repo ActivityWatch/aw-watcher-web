@@ -32,7 +32,13 @@ function loadSource(path, mocks) {
     return exports
 }
 
-function startBackground({ enabled, consent, requireConsent, managed }) {
+function startBackground({
+    enabled,
+    consent,
+    requireConsent,
+    managed,
+    beforePause,
+}) {
     const state = { enabled, consent, hostname: 'synthetic-host' }
     const listeners = []
     const enabledWrites = []
@@ -70,6 +76,8 @@ function startBackground({ enabled, consent, requireConsent, managed }) {
                     )
                 },
                 async set(data) {
+                    if (data.enabled === false && beforePause)
+                        await beforePause(state)
                     if ('enabled' in data) enabledWrites.push(data.enabled)
                     Object.assign(state, data)
                     const changes = Object.fromEntries(
@@ -214,6 +222,26 @@ test('Firefox acceptance during the managed read is preserved', async () => {
     assert.equal(background.state.consent, true)
     assert.equal(background.state.enabled, true)
     assert.deepEqual(background.enabledWrites, [true])
+    assert.ok(
+        background.collectionCalls.some(
+            (call) => call.name === 'initial' && call.enabled,
+        ),
+    )
+})
+
+test('Firefox acceptance racing the pause write is not overwritten', async () => {
+    const background = startBackground({
+        enabled: true,
+        requireConsent: true,
+        beforePause(state) {
+            // Another extension page accepts after the gate read its snapshot.
+            state.consent = true
+            state.enabled = true
+        },
+    })
+    await flush()
+    assert.equal(background.state.consent, true)
+    assert.equal(background.state.enabled, true)
     assert.ok(
         background.collectionCalls.some(
             (call) => call.name === 'initial' && call.enabled,

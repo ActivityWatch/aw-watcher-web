@@ -12,7 +12,6 @@ import {
   getConsentStatus,
   getHostname,
   setBaseUrl,
-  setConsentStatus,
   setEnabled,
   setHostname,
   waitForEnabled,
@@ -45,10 +44,14 @@ const clientReady = loadApiKey(client)
 const consentReady = (async () => {
   const isConsentRequired = await getConsentRequired()
   // An existing consent page may be accepted while managed storage is pending.
-  const { consent } = await getConsentStatus()
+  let { consent } = await getConsentStatus()
   if (installAction(isConsentRequired, consent) === 'show-consent') {
-    await setConsentStatus({ consent, required: true })
+    // Never write a consent snapshot back: an already-open page can accept
+    // concurrently. If its enable write races our pause, acceptance wins.
+    await browser.storage.local.set({ consentRequired: true })
     await setEnabled(false)
+    ;({ consent } = await getConsentStatus())
+    if (consent === true) await setEnabled(true)
   }
   return { consent, isConsentRequired }
 })()

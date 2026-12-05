@@ -100,7 +100,9 @@ export async function sendHeartbeat(
       setSyncStatus(true)
     })
     .catch((err) => {
-      if (syncStatus.success) {
+      // `undefined` is a fresh install with nothing stored yet: announce that
+      // too. Only an already-announced outage (`false`) stays silent.
+      if (syncStatus.success !== false) {
         emitNotification(
           'Unable to send event to server',
           'Please ensure that ActivityWatch is running',

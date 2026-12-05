@@ -15,7 +15,8 @@
 // (parsed with linkedom). Stubbed: browser.storage.local (in-memory),
 // runtime.reload, aw-client.
 //
-// Run: npm i --no-save linkedom && node --test tests/settings-before-first-heartbeat.test.mjs
+// Run after npm ci: node --test tests/settings-before-first-heartbeat.test.mjs
+// Also included in npm test and make test-fast.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'

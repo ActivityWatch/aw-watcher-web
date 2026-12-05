@@ -35,11 +35,14 @@ export const getSyncStatus = (): Promise<SyncStatus> =>
           : Boolean(lastSyncSuccess),
       date: lastSync === undefined ? lastSync : String(lastSync),
     }))
+// `lastSync` is the time of the last successful send, so a failed send leaves
+// it unchanged and the popup keeps showing when data last reached the server.
 export const setSyncStatus = (lastSyncSuccess: boolean) =>
-  browser.storage.local.set({
-    lastSyncSuccess,
-    lastSync: new Date().toISOString(),
-  })
+  browser.storage.local.set(
+    lastSyncSuccess
+      ? { lastSyncSuccess, lastSync: new Date().toISOString() }
+      : { lastSyncSuccess },
+  )
 export const watchSyncSuccess = (
   cb: (success: boolean | undefined) => void | Promise<void>,
 ) => watchKey('lastSyncSuccess', cb)

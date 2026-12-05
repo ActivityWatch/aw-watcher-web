@@ -16,6 +16,7 @@ const SRC = fileURLToPath(new URL('../src/storage.ts', import.meta.url))
 
 const STUB_BROWSER = `
 export const store = {}
+export const listeners = new Set()
 const browser = {
   storage: {
     local: {
@@ -24,8 +25,19 @@ const browser = {
         for (const k of [].concat(keys)) if (k in store) out[k] = store[k]
         return out
       },
-      async set(obj) { Object.assign(store, obj) },
-      onChanged: { addListener() {}, removeListener() {} },
+      async set(obj) {
+        const changes = {}
+        for (const [key, newValue] of Object.entries(obj)) {
+          const oldValue = store[key]
+          if (oldValue !== newValue) changes[key] = { oldValue, newValue }
+        }
+        Object.assign(store, obj)
+        for (const listener of listeners) listener(changes)
+      },
+      onChanged: {
+        addListener(listener) { listeners.add(listener) },
+        removeListener(listener) { listeners.delete(listener) },
+      },
     },
   },
 }
@@ -62,8 +74,40 @@ const storage = await import(pathToFileURL(join(dir, 'storage.mjs')).href)
 
 const tick = () => new Promise((r) => setTimeout(r, 5))
 
+// Old versions wrote lastSync for failed attempts too. It is not trustworthy
+// as a last-success timestamp after upgrading during an outage.
+test('legacy failed-attempt timestamps stay unknown until a new success', async () => {
+    stub.store.lastSync = '2026-01-01T00:00:00.000Z'
+    stub.store.lastSyncSuccess = false
+    assert.deepEqual(await storage.getSyncStatus(), {
+        success: false,
+        date: undefined,
+    })
+    await storage.setSyncStatus(false)
+    assert.equal((await storage.getSyncStatus()).date, undefined)
+    await storage.setSyncStatus(true)
+    const lastGood = (await storage.getSyncStatus()).date
+    assert.ok(lastGood)
+    assert.notEqual(lastGood, stub.store.lastSync)
+    await storage.setSyncStatus(false)
+    assert.equal((await storage.getSyncStatus()).date, lastGood)
+})
+
 beforeEach(() => {
     for (const k of Object.keys(stub.store)) delete stub.store[k]
+    stub.listeners.clear()
+})
+
+test('the popup date watcher follows the new last-success key', async () => {
+    const dates = []
+    const unsubscribe = storage.watchSyncDate((date) => dates.push(date))
+    await storage.setSyncStatus(true)
+    const lastGood = (await storage.getSyncStatus()).date
+    assert.deepEqual(dates, [lastGood])
+    await storage.setSyncStatus(false)
+    assert.deepEqual(dates, [lastGood])
+    unsubscribe()
+    assert.equal(stub.listeners.size, 0)
 })
 
 test('a failed send keeps the last successful sync time', async () => {

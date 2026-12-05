@@ -138,8 +138,9 @@ for (const reason of ['install', 'update']) {
                 enabled,
                 requireConsent: true,
             })
-            assert.equal(result.state.enabled, enabled)
-            assert.deepEqual(result.enabledWrites, [])
+            // Consent pending must pause collection, even when enabled was true.
+            assert.equal(result.state.enabled, false)
+            assert.deepEqual(result.enabledWrites, [false])
             assert.equal(result.consentPages.length, 1)
             assert.equal(result.consentPages[0].url, 'src/consent/index.html')
             assert.equal(result.state.consentRequired, true)

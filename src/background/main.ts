@@ -57,6 +57,10 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
   } else {
     console.info('Consent is required...opening consent tab')
     await setConsentStatus({ consent, required: true })
+    // Collection stays off until the user accepts (the consent page re-enables
+    // it); otherwise an existing enabled=true keeps sending data and the popup
+    // locks the switch in its checked state.
+    await setEnabled(false)
     await browser.tabs.create({
       active: true,
       url: browser.runtime.getURL('src/consent/index.html'),

@@ -40,10 +40,20 @@ console.info('Starting...')
 console.debug('Creating client')
 const client = getClient()
 const clientReady = loadApiKey(client)
-
-browser.runtime.onInstalled.addListener(async ({ reason }) => {
+// Start the consent check at module load, not inside onInstalled: startup and
+// browser events can run before that listener finishes (or even starts).
+const consentReady = (async () => {
   const { consent } = await getConsentStatus()
   const isConsentRequired = await getConsentRequired()
+  if (installAction(isConsentRequired, consent) === 'show-consent') {
+    await setConsentStatus({ consent, required: true })
+    await setEnabled(false)
+  }
+  return { consent, isConsentRequired }
+})()
+
+browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  const { consent, isConsentRequired } = await consentReady
   if (installAction(isConsentRequired, consent) === 'enable') {
     if (!isConsentRequired) console.info('Consent is not required')
     else if (consent) console.info('Consent required but already accepted')
@@ -56,11 +66,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     }
   } else {
     console.info('Consent is required...opening consent tab')
-    await setConsentStatus({ consent, required: true })
-    // Collection stays off until the user accepts (the consent page re-enables
-    // it); otherwise an existing enabled=true keeps sending data and the popup
-    // locks the switch in its checked state.
-    await setEnabled(false)
+    // consentReady has paused collection; the consent page re-enables it.
     await browser.tabs.create({
       active: true,
       url: browser.runtime.getURL('src/consent/index.html'),
@@ -76,20 +82,20 @@ browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return heartbeatAlarmListener(client)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return tabActivatedListener(client)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
 
 console.debug('Setting base url')
-clientReady
+Promise.all([clientReady, consentReady])
   .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),

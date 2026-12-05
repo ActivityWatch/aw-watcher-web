@@ -32,12 +32,20 @@ function loadSource(path, mocks) {
     return exports
 }
 
-async function install({ reason, enabled, consent, requireConsent, managed }) {
+function startBackground({ enabled, consent, requireConsent, managed }) {
     const state = { enabled, consent, hostname: 'synthetic-host' }
     const listeners = []
     const enabledWrites = []
     const consentPages = []
+    const collectionCalls = []
+    const events = {}
+    const storageListeners = new Set()
     const noopEvent = { addListener() {}, removeListener() {} }
+    const event = (name) => ({
+        addListener(listener) {
+            events[name] = listener
+        },
+    })
     const browser = {
         runtime: {
             onInstalled: {
@@ -50,7 +58,7 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
         storage: {
             managed: {
                 async get() {
-                    return managed
+                    return await managed
                 },
             },
             local: {
@@ -64,22 +72,36 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
                 async set(data) {
                     if ('enabled' in data) enabledWrites.push(data.enabled)
                     Object.assign(state, data)
+                    const changes = Object.fromEntries(
+                        Object.entries(data).map(([key, newValue]) => [
+                            key,
+                            { newValue },
+                        ]),
+                    )
+                    for (const listener of storageListeners) listener(changes)
                 },
-                onChanged: noopEvent,
+                onChanged: {
+                    addListener: (listener) => storageListeners.add(listener),
+                    removeListener: (listener) =>
+                        storageListeners.delete(listener),
+                },
             },
         },
         tabs: {
             async create(tab) {
                 consentPages.push(tab)
             },
-            onActivated: noopEvent,
-            onUpdated: noopEvent,
+            onActivated: event('activated'),
+            onUpdated: event('updated'),
         },
-        alarms: { create() {}, onAlarm: noopEvent },
+        alarms: { create() {}, onAlarm: event('alarm') },
     }
     const storage = loadSource('storage.ts', {
         'webextension-polyfill': browser,
     })
+    const collect = (name) => async () => {
+        collectionCalls.push({ name, enabled: await storage.getEnabled() })
+    }
     loadSource('background/main.ts', {
         'webextension-polyfill': browser,
         '../config': {
@@ -87,10 +109,10 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             heartbeat: { alarmName: 'heartbeat', intervalInSeconds: 60 },
         },
         './heartbeat': {
-            heartbeatAlarmListener() {},
-            sendInitialHeartbeat() {},
-            tabActivatedListener() {},
-            tabUpdatedListener() {},
+            heartbeatAlarmListener: () => collect('alarm'),
+            sendInitialHeartbeat: collect('initial'),
+            tabActivatedListener: () => collect('activated'),
+            tabUpdatedListener: () => collect('updated'),
         },
         './client': {
             getClient: () => ({ baseURL: 'http://synthetic.invalid' }),
@@ -102,9 +124,96 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,
     })
-    for (const listener of listeners) await listener({ reason })
-    return { state, enabledWrites, consentPages }
+    return {
+        state,
+        enabledWrites,
+        consentPages,
+        listeners,
+        events,
+        collectionCalls,
+        storage,
+    }
 }
+
+async function install({ reason, ...options }) {
+    const background = startBackground(options)
+    for (const listener of background.listeners) await listener({ reason })
+    return background
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+for (const reason of ['install', 'update']) {
+    test(`Firefox ${reason}: startup and events wait for delayed consent decision`, async () => {
+        let resolveManaged
+        const managed = new Promise((resolve) => {
+            resolveManaged = resolve
+        })
+        const background = startBackground({
+            enabled: true,
+            requireConsent: true,
+            managed,
+        })
+        const installing = Promise.all(
+            background.listeners.map((listener) => listener({ reason })),
+        )
+        const pendingEvents = Promise.all([
+            background.events.alarm({ name: 'heartbeat' }),
+            background.events.activated({ tabId: 1 }),
+            background.events.updated(1, { title: 'Private tab' }, {}),
+        ])
+        await flush()
+        assert.deepEqual(
+            background.collectionCalls,
+            [],
+            'no collection entry point may run before consent is known',
+        )
+
+        resolveManaged({})
+        await installing
+        await pendingEvents
+        await flush()
+        assert.equal(background.state.enabled, false)
+        assert.ok(
+            background.collectionCalls.every((call) => call.enabled === false),
+        )
+        assert.ok(
+            !background.collectionCalls.some((call) => call.name === 'initial'),
+        )
+
+        // The real consent page writes consent first, then enables collection.
+        await background.storage.setConsentStatus({
+            consent: true,
+            required: true,
+        })
+        await background.storage.setEnabled(true)
+        await flush()
+        assert.ok(
+            background.collectionCalls.some(
+                (call) => call.name === 'initial' && call.enabled,
+            ),
+        )
+    })
+}
+
+test('Firefox startup without onInstalled also waits for consent and stays paused', async () => {
+    let resolveManaged
+    const managed = new Promise((resolve) => {
+        resolveManaged = resolve
+    })
+    const background = startBackground({
+        enabled: true,
+        requireConsent: true,
+        managed,
+    })
+    await flush()
+    assert.deepEqual(background.collectionCalls, [])
+    resolveManaged({})
+    await flush()
+    assert.equal(background.state.enabled, false)
+    assert.deepEqual(background.collectionCalls, [])
+    assert.equal(background.consentPages.length, 0)
+})
 
 const consentModes = [
     { name: 'Chromium', requireConsent: false },
@@ -117,6 +226,17 @@ const consentModes = [
 ]
 
 for (const mode of consentModes) {
+    test(`${mode.name}: startup collects only when already enabled`, async () => {
+        for (const enabled of [false, true]) {
+            const background = startBackground({ ...mode, enabled })
+            await flush()
+            assert.equal(background.collectionCalls.length, enabled ? 1 : 0)
+            if (enabled)
+                assert.equal(background.collectionCalls[0].name, 'initial')
+            assert.deepEqual(background.enabledWrites, [])
+            assert.equal(background.consentPages.length, 0)
+        }
+    })
     for (const reason of ['install', 'update', 'chrome_update']) {
         for (const enabled of [undefined, false, true]) {
             test(`${mode.name}: ${reason} with enabled=${enabled}`, async () => {

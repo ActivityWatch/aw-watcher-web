@@ -65,15 +65,18 @@ export async function resolveServerBaseUrl(
   port: unknown,
   testing: boolean,
   fetchImpl: FetchLike,
+  timeoutMs = 750,
 ): Promise<string> {
   if (testing || parseServerPort(port) !== undefined) {
     return serverBaseUrl(port, testing)
   }
-  if (await isActivityWatch(DEFAULT_PORT, fetchImpl)) {
+  if (await isActivityWatch(DEFAULT_PORT, fetchImpl, timeoutMs)) {
     return serverBaseUrl(undefined, false)
   }
   const found = await Promise.all(
-    FALLBACK_PORTS.map((candidate) => isActivityWatch(candidate, fetchImpl)),
+    FALLBACK_PORTS.map((candidate) =>
+      isActivityWatch(candidate, fetchImpl, timeoutMs),
+    ),
   )
   const index = found.indexOf(true)
   return index === -1

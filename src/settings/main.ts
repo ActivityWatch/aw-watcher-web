@@ -136,6 +136,23 @@ async function restoreOptions(): Promise<void> {
   }
 }
 
+// The desktop hint points at a config file that does not exist on Android, so
+// point mobile users at the on-device ActivityWatch app instead.
+async function updateApiKeyHintForPlatform(): Promise<void> {
+  const hint = document.querySelector<HTMLElement>('#apiKeyHint')
+  if (!hint) return
+
+  try {
+    const platform = await browser.runtime.getPlatformInfo()
+    if (platform.os === 'android') {
+      hint.textContent =
+        'Found in ActivityWatch for Android under Misc > API Authentication'
+    }
+  } catch (error) {
+    console.error('Failed to read platform info:', error)
+  }
+}
+
 async function initializeOptions(): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>(
     'button[type="submit"]',
@@ -144,6 +161,7 @@ async function initializeOptions(): Promise<void> {
 
   try {
     await restoreOptions()
+    void updateApiKeyHintForPlatform()
     optionsReady = true
     if (button) button.disabled = false
   } catch (error) {

@@ -60,7 +60,7 @@ describe('resolveServerBaseUrl', () => {
   /** A fake network where only these loopback ports answer, with this body. */
   const network =
     (answers: Record<number, unknown>): FetchLike =>
-    async (url) => {
+    async (url, _init) => {
       const port = Number(new URL(url).port)
       if (!(port in answers)) throw new Error('ECONNREFUSED')
       return { ok: true, json: async () => answers[port] }
@@ -123,5 +123,30 @@ describe('resolveServerBaseUrl', () => {
       await resolveServerBaseUrl(undefined, false, network({})),
       'http://127.0.0.1:5600',
     )
+  })
+
+  it('does not hang on a stalled default or fallback request', async () => {
+    // A request that never answers until its signal aborts, like a firewalled port.
+    const stall: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () =>
+          reject(new Error('aborted')),
+        )
+      })
+    const answering = network({ 15600: info })
+    const mixed: FetchLike = (url, init) =>
+      [5600, 5611].includes(Number(new URL(url).port))
+        ? stall(url, init)
+        : answering(url, init)
+    const started = Date.now()
+    assert.equal(
+      await resolveServerBaseUrl(undefined, false, mixed, 30),
+      'http://127.0.0.1:15600',
+    )
+    assert.equal(
+      await resolveServerBaseUrl(undefined, false, stall, 30),
+      'http://127.0.0.1:5600',
+    )
+    assert.ok(Date.now() - started < 1000)
   })
 })

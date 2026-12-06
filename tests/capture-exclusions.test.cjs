@@ -16,6 +16,19 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         incognito: false,
     }
     let previous
+    let now = 1700000000000
+    let failingOperation
+    class Clock extends Date {
+        constructor(...args) {
+            super(...(args.length ? args : [now]))
+        }
+    }
+    function maybeFail(operation) {
+        if (failingOperation === operation) {
+            failingOperation = undefined
+            throw new Error(`${operation} failed`)
+        }
+    }
     const sent = []
     const logs = []
     const cache = {}
@@ -41,8 +54,12 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         },
         'aw-client': {},
         './client': {
-            getBucketId: async () => 'synthetic',
+            getBucketId: async () => {
+                maybeFail('getBucketId')
+                return 'synthetic'
+            },
             sendHeartbeat: async (_c, _b, timestamp, data, pulsetime) => {
+                maybeFail('sendHeartbeat')
                 sent.push({ timestamp: timestamp.getTime(), data, pulsetime })
             },
         },
@@ -79,7 +96,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         vm.runInNewContext(output, {
             exports,
             URL,
-            Date,
+            Date: Clock,
             console: Object.fromEntries(
                 ['debug', 'warn', 'error'].map((level) => [
                     level,
@@ -98,6 +115,12 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         sent,
         logs,
         rules,
+        advance(ms) {
+            now += ms
+        },
+        failNext(operation) {
+            failingOperation = operation
+        },
         get previous() {
             return previous
         },
@@ -172,16 +195,39 @@ test('switching into an excluded page closes the permitted event first', async (
     // excluded page.
     const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
     await h.tick()
+    h.advance(55000)
     h.setTab('https://private.example/secret', 'Secret')
     await h.tick()
     assert.equal(h.sent.length, 2)
     assert.equal(h.sent[1].data.url, 'https://allowed.example/page')
     assert.equal(h.sent[1].pulsetime, 80)
-    assert.ok(h.sent[1].timestamp < h.sent[0].timestamp + 60000)
+    assert.equal(h.sent[1].timestamp, h.sent[0].timestamp + 55000 - 1)
     assert.equal(h.previous, null)
     // The closing send must not leak the excluded tab.
     assert.ok(!h.logs.join('\n').includes('private.example'))
 })
+
+for (const operation of ['getBucketId', 'sendHeartbeat']) {
+    test(`a failed closing ${operation} still persists the exclusion gap`, async () => {
+        const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+        await h.tick()
+        h.advance(55000)
+        h.failNext(operation)
+        h.setTab('https://private.example/secret', 'Secret')
+        await assert.rejects(h.tick(), new RegExp(`${operation} failed`))
+        assert.equal(h.previous, null)
+        // A later alarm must not retry the old page across excluded time.
+        h.advance(60000)
+        await h.alarm()
+        assert.equal(h.sent.length, 1)
+        h.setTab('https://allowed.example/page', 'Allowed')
+        await h.tick()
+        assert.equal(h.sent.length, 2)
+        assert.equal(h.sent[1].pulsetime, 0)
+        assert.ok(!h.logs.join('\n').includes('private.example'))
+        assert.ok(!h.logs.join('\n').includes('Secret'))
+    })
+}
 
 test('new rules exclude remembered data before previous-payload logging/replay', async () => {
     const h = harness()

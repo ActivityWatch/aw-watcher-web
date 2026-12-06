@@ -114,11 +114,15 @@ async function heartbeat(
     // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
     // `last.duration = timestamp - last.timestamp` (see
     // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
-    // `now - 1` therefore ends the permitted event one second before the
+    // `now - 1` therefore ends the permitted event one millisecond before the
     // switch; the window never extends it into the excluded interval. Passing
     // 0 here would make the merge fail and insert a duplicate zero-duration
     // event instead.
     const previousData = await getHeartbeatData()
+    // Persist the gap before network work: a failed close must not leave the
+    // old page available to replay across later excluded samples. Even a
+    // return to the same URL must start a fresh pulse.
+    await setHeartbeatData(null)
     if (previousData && !isExcludedEvent(previousData, exclusions)) {
       console.debug(
         `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
@@ -131,9 +135,6 @@ async function heartbeat(
         config.heartbeat.intervalInSeconds + 20,
       )
     }
-    // null is a persisted gap marker: even returning to the same URL must
-    // start a fresh pulse, not extend the event across excluded time.
-    await setHeartbeatData(null)
     return
   }
 

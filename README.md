@@ -111,7 +111,7 @@ Due to the above issue, a privacy notice must be displayed to comply with the Mo
 
 ### Prerequisites
 
-- Node.js (23 or higher)
+- Node.js 24.x (also used by CI for typechecking and tests; Vitest does not support Node.js 23 or 25)
 - Git
 - Make
 

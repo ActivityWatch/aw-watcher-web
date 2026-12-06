@@ -62,6 +62,7 @@ function startBackground({
             getURL: (path) => path,
         },
         storage: {
+            onChanged: noopEvent,
             managed: {
                 async get() {
                     return await managed

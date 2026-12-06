@@ -262,7 +262,13 @@ function snapshotTab(tab: TabWithGroup): HeartbeatTab {
 // The tab is snapshotted so a long backlog does not retain full Tab objects.
 function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
   const lookup = Promise.all([
-    tab.then((t) => (t ? snapshotTab(t) : undefined)),
+    tab.then(
+      (t) => (t ? snapshotTab(t) : undefined),
+      (error) => {
+        console.warn('Could not capture heartbeat tab', error)
+        return undefined
+      },
+    ),
     getTabs().then((tabs) => tabs.length),
   ])
   // Awaited inside the queued task; avoid an unhandled rejection until then.

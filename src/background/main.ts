@@ -44,7 +44,8 @@ const clientReady = loadApiKey(client)
 const media = createMediaCapture(client)
 
 // Register synchronously so service-worker wakeups deliver control changes.
-browser.storage.local.onChanged.addListener((changes) => {
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return
   if ('enabled' in changes || 'trackBackgroundMedia' in changes) {
     void media.settingsChanged()
   }

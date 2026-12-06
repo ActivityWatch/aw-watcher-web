@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { parseServerPort, serverBaseUrl } from '../src/background/serverUrl.ts'
+import {
+  FALLBACK_PORTS,
+  parseServerPort,
+  resolveServerBaseUrl,
+  serverBaseUrl,
+  type FetchLike,
+} from '../src/background/serverUrl.ts'
 
 describe('parseServerPort', () => {
   it('accepts valid ports as numbers or digit strings', () => {
@@ -46,5 +52,76 @@ describe('serverBaseUrl', () => {
       'http://127.0.0.1:5600',
     )
     assert.equal(serverBaseUrl(70000, false), 'http://127.0.0.1:5600')
+  })
+})
+
+describe('resolveServerBaseUrl', () => {
+  const info = { hostname: 'h', version: 'v0.14.0', testing: false }
+  /** A fake network where only these loopback ports answer, with this body. */
+  const network =
+    (answers: Record<number, unknown>): FetchLike =>
+    async (url) => {
+      const port = Number(new URL(url).port)
+      if (!(port in answers)) throw new Error('ECONNREFUSED')
+      return { ok: true, json: async () => answers[port] }
+    }
+
+  it('keeps the default port when it answers, without probing others', async () => {
+    const seen: number[] = []
+    const fetchImpl: FetchLike = async (url, init) => {
+      seen.push(Number(new URL(url).port))
+      return network({ 5600: info })(url, init)
+    }
+    assert.equal(
+      await resolveServerBaseUrl(undefined, false, fetchImpl),
+      'http://127.0.0.1:5600',
+    )
+    assert.deepEqual(seen, [5600])
+  })
+
+  it('finds aw-tauri on its fallback port when the default does not answer', async () => {
+    const url = await resolveServerBaseUrl(
+      undefined,
+      false,
+      network({ 15600: info }),
+    )
+    assert.equal(url, 'http://127.0.0.1:15600')
+  })
+
+  it('prefers the earliest fallback port when several answer', async () => {
+    const url = await resolveServerBaseUrl(
+      undefined,
+      false,
+      network({ 45600: info, 25600: info }),
+    )
+    assert.equal(url, 'http://127.0.0.1:25600')
+  })
+
+  it('ignores a listener that is not ActivityWatch', async () => {
+    const url = await resolveServerBaseUrl(
+      undefined,
+      false,
+      network({ [FALLBACK_PORTS[0]]: { hello: 'world' } }),
+    )
+    assert.equal(url, 'http://127.0.0.1:5600')
+  })
+
+  it('never overrides an explicit port or the development port', async () => {
+    const answering = network({ 5611: info })
+    assert.equal(
+      await resolveServerBaseUrl('5700', false, answering),
+      'http://127.0.0.1:5700',
+    )
+    assert.equal(
+      await resolveServerBaseUrl(undefined, true, answering),
+      'http://127.0.0.1:5666',
+    )
+  })
+
+  it('falls back to the default when nothing answers', async () => {
+    assert.equal(
+      await resolveServerBaseUrl(undefined, false, network({})),
+      'http://127.0.0.1:5600',
+    )
   })
 })

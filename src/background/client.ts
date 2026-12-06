@@ -3,7 +3,7 @@ import config from '../config'
 import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { serverBaseUrl } from './serverUrl'
+import { resolveServerBaseUrl } from './serverUrl'
 import {
   addSharedBucketSighting,
   getApiKey,
@@ -32,7 +32,11 @@ export const loadApiKey = async (client: AWClient) => {
 /** Apply stored settings (API key, server port) before the client is used. */
 export const loadClientSettings = async (client: AWClient) => {
   const port = await getServerPort()
-  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  client.baseURL = await resolveServerBaseUrl(
+    port,
+    config.isDevelopment,
+    (url, init) => fetch(url, init),
+  )
   client.apiURL = client.baseURL + '/api'
   await loadApiKey(client)
 }

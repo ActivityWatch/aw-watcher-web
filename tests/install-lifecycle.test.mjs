@@ -48,6 +48,7 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             getURL: (path) => path,
         },
         storage: {
+            onChanged: noopEvent,
             managed: {
                 async get() {
                     return managed

@@ -20,7 +20,8 @@ vi.mock('webextension-polyfill', () => ({
       onStartup: { addListener: vi.fn() },
     },
     storage: {
-      local: { onChanged: { addListener: mocks.changed }, set: mocks.set },
+      onChanged: { addListener: mocks.changed },
+      local: { set: mocks.set },
     },
     alarms: { create: vi.fn(), onAlarm: { addListener: mocks.alarm } },
     tabs: {
@@ -106,9 +107,11 @@ it('acknowledges settings only after clearing finishes, enabling safe reload', a
 it('invalidates immediately on external opt-out or extension disable, not unrelated storage', async () => {
   await import('../src/background/main')
   const changed = mocks.changed.mock.calls[0][0]
-  changed({ heartbeatData: { newValue: {} } })
+  changed({ heartbeatData: { newValue: {} } }, 'local')
+  changed({ trackBackgroundMedia: { newValue: false } }, 'sync')
+  changed({ enabled: { newValue: false } }, 'managed')
   expect(mocks.control).not.toHaveBeenCalled()
-  changed({ trackBackgroundMedia: { newValue: false } })
-  changed({ enabled: { newValue: false } })
+  changed({ trackBackgroundMedia: { newValue: false } }, 'local')
+  changed({ enabled: { newValue: false } }, 'local')
   expect(mocks.control).toHaveBeenCalledTimes(2)
 })

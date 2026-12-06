@@ -21,7 +21,7 @@ const SRC_DIR = fileURLToPath(new URL('../src/background/', import.meta.url))
 const require = createRequire(import.meta.url)
 
 const STUB_BROWSER = `
-export const state = { tabs: [], activeTabId: undefined }
+export const state = { tabs: [], activeTabId: undefined, fullQueries: 0 }
 const browser = {
   tabs: {
     get: async (id) => {
@@ -29,10 +29,12 @@ const browser = {
       if (!tab) throw new Error('No tab with id ' + id)
       return tab
     },
-    query: async (query = {}) =>
-      query.active
+    query: async (query = {}) => {
+      if (!query.active) state.fullQueries += 1
+      return query.active
         ? state.tabs.filter((t) => t.id === state.activeTabId)
-        : [...state.tabs],
+        : [...state.tabs]
+    },
   },
   runtime: { getURL: (path) => path },
   notifications: { create: () => {} },
@@ -48,7 +50,10 @@ export const state = {
   browserName: 'chrome',
   browserNameUserSelected: false,
 }
-export const getEnabled = async () => state.enabled
+export const getEnabled = async () => {
+  if (state.enabledGate) await state.enabledGate
+  return state.enabled
+}
 export const getProfileName = async () => state.profile
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
@@ -195,6 +200,7 @@ beforeEach(() => {
     client.sent.length = 0
     client.hooks.beforeSend = undefined
     Object.assign(storage.state, {
+        enabledGate: undefined,
         enabled: true,
         profile: undefined,
         heartbeatData: undefined,
@@ -358,3 +364,104 @@ for (const kind of ['alarm', 'activation', 'update']) {
         )
     })
 }
+
+test('hostname detection delays transmission while preserving the event tab', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+    const tab = makeTab({ url: 'https://before.test/', title: 'Before' })
+    browser.state.tabs = [tab]
+    browser.state.activeTabId = tab.id
+    const gate = deferred()
+    const pending = heartbeat.tabActivatedListener(
+        CLIENT,
+        gate.promise,
+    )({ tabId: tab.id })
+    await tick()
+    assert.equal(client.sent.length, 0)
+    tab.url = 'https://later.test/'
+    tab.title = 'Later'
+    mock.timers.setTime(T0 + 5000)
+    gate.resolve()
+    await pending
+    assert.equal(client.sent.length, 1)
+    assert.equal(client.sent[0].timestamp.getTime(), T0)
+    assert.equal(client.sent[0].data.url, 'https://before.test/')
+})
+
+test('a background tab update stays ignored when activation changes during readiness', async () => {
+    const a = makeTab({ id: 1, url: 'https://a.test/' })
+    const b = makeTab({ id: 2, url: 'https://background.test/' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    const gate = deferred()
+    const first = heartbeat.tabActivatedListener(
+        CLIENT,
+        gate.promise,
+    )({ tabId: a.id })
+    await tick()
+    const update = heartbeat.tabUpdatedListener(CLIENT, gate.promise)(
+        b.id,
+        { title: b.title },
+        b,
+    )
+    await tick()
+    browser.state.activeTabId = b.id
+    gate.resolve()
+    await Promise.all([first, update])
+    assert.equal(
+        client.sent.some((e) => e.data.url === b.url),
+        false,
+    )
+})
+
+test('a background tab update does not scan every open tab', async () => {
+    const a = makeTab({ id: 1, url: 'https://a.test/' })
+    const b = makeTab({ id: 2, url: 'https://background.test/' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    browser.state.fullQueries = 0
+    await heartbeat.tabUpdatedListener(CLIENT)(b.id, { title: b.title }, b)
+    assert.equal(browser.state.fullQueries, 0)
+    assert.equal(client.sent.length, 0)
+
+    await heartbeat.tabUpdatedListener(CLIENT)(a.id, { title: a.title }, a)
+    assert.equal(browser.state.fullQueries, 1)
+    assert.equal(client.sent.length, 1)
+})
+
+test('no tab is read while tracking is not enabled', async () => {
+    const a = makeTab({ id: 1, url: 'https://a.test/' })
+    browser.state.tabs = [a]
+    browser.state.activeTabId = a.id
+    storage.state.enabled = false
+    const get = mock.method(browser.default.tabs, 'get')
+    const query = mock.method(browser.default.tabs, 'query')
+    await Promise.all([
+        heartbeat.heartbeatAlarmListener(CLIENT)({ name: 'heartbeat' }),
+        heartbeat.tabActivatedListener(CLIENT)({ tabId: a.id }),
+        heartbeat.tabUpdatedListener(CLIENT)(a.id, { title: a.title }, a),
+    ])
+    assert.equal(get.mock.callCount(), 0)
+    assert.equal(query.mock.callCount(), 0)
+    assert.equal(client.sent.length, 0)
+})
+
+test('a background tab update stays ignored when it becomes active during the enabled read', async () => {
+    const a = makeTab({ id: 1, url: 'https://a.test/', active: true })
+    const b = makeTab({ id: 2, url: 'https://background.test/', active: false })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    const gate = deferred()
+    storage.state.enabledGate = gate.promise
+    const update = heartbeat.tabUpdatedListener(CLIENT)(
+        b.id,
+        { title: b.title },
+        b,
+    )
+    await tick()
+    // The user switches to B while the consent check is still pending.
+    browser.state.activeTabId = b.id
+    gate.resolve()
+    await update
+    assert.equal(client.sent.length, 0)
+})

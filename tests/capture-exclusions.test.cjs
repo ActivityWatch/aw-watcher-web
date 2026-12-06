@@ -358,6 +358,35 @@ test('hostname rules accept ports, pasted URLs, and *. subdomain wildcards', () 
     }
 })
 
+test('single-label intranet hostname rules save and exclude only matching hosts', async () => {
+    const { parseHostnameRule } = loadExclusions()
+    for (const [rule, hostname] of [
+        ['nas', 'nas'],
+        ['http://intranet:8080/', 'intranet'],
+        ['my_host', 'my_host'],
+        ['*.router', 'router'],
+    ]) {
+        assert.deepEqual(
+            { ...parseHostnameRule(rule) },
+            {
+                hostname,
+                includeSubdomains: rule.startsWith('*.'),
+            },
+        )
+        const h = harness({ hostnames: [rule], urlPrefixes: [] })
+        h.setTab(`http://${hostname}:8080/secret`)
+        await h.tick()
+        assert.equal(h.sent.length, 0, rule)
+        assert.equal(h.previous, null)
+        h.setTab(`http://sub.${hostname}/secret`)
+        await h.tick()
+        assert.equal(h.sent.length, rule.startsWith('*.') ? 0 : 1, rule)
+        h.setTab(`http://${hostname}.example/`)
+        await h.tick()
+        assert.equal(h.sent.at(-1).data.url, `http://${hostname}.example/`)
+    }
+})
+
 test('IPv6 and underscore hostname rules exclude the site', async () => {
     const h = harness({
         hostnames: ['[::1]:8080', 'my_host.lan'],
@@ -432,6 +461,26 @@ test('URL prefixes accept browser and file URLs that have no web host', () => {
             prefix,
         )
     }
+})
+
+test('URL prefixes normalize scheme and host but preserve path case', () => {
+    const { isCaptureExcluded } = loadExclusions()
+    const rules = {
+        hostnames: [],
+        urlPrefixes: ['HTTPS://Private.Example/My notes/'],
+    }
+    assert.equal(
+        isCaptureExcluded('https://private.example/My%20notes/a', rules),
+        true,
+    )
+    assert.equal(
+        isCaptureExcluded('https://private.example/my%20notes/a', rules),
+        false,
+    )
+    assert.equal(
+        isCaptureExcluded('https://other.example/My%20notes/a', rules),
+        false,
+    )
 })
 
 test('*. hostname rules exclude subdomains but not suffix lookalikes', async () => {

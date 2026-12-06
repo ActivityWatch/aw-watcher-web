@@ -20,10 +20,6 @@ export function parseExclusionLines(text: string): string[] {
 // tab URLs, so a rule for them must be storable and matchable.
 const HOSTNAME_PATTERN = /^(?:[a-z0-9_.-]+|\[[0-9a-f:.]+\])$/
 
-function isIpv6Literal(hostname: string): boolean {
-  return hostname.startsWith('[') && hostname.endsWith(']')
-}
-
 // Normalize the forms a user may paste into the hostname box: a bare host, a
 // host with a port, or a full URL. A leading `*.` widens the rule to
 // subdomains. Anything that does not reduce to a bare host returns null so the
@@ -42,6 +38,7 @@ export function parseHostnameRule(rule: string): HostnameRule | null {
     return null
   }
   if (
+    !['http:', 'https:'].includes(parsed.protocol) ||
     parsed.pathname !== '/' ||
     parsed.username ||
     parsed.password ||
@@ -52,15 +49,7 @@ export function parseHostnameRule(rule: string): HostnameRule | null {
   }
   const hostname = stripTrailingDot(parsed.hostname.toLowerCase())
   if (!HOSTNAME_PATTERN.test(hostname)) return null
-  // A bracketed IPv6 literal has no dots; `localhost` and underscore hosts are
-  // the only single-label names worth allowing.
-  if (
-    !isIpv6Literal(hostname) &&
-    !hostname.includes('.') &&
-    hostname !== 'localhost'
-  ) {
-    return null
-  }
+
   return { hostname, includeSubdomains }
 }
 

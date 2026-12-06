@@ -67,14 +67,18 @@ Due to the above issue, a privacy notice must be displayed to comply with the Mo
 ## Capture exclusions
 
 In the extension settings, optionally list hostnames (one per line) or
-literal, case-sensitive URL prefixes. For example, `private.example` excludes
+URL prefixes (not patterns). For example, `private.example` excludes
 that hostname but not its subdomains; `*.private.example` includes them;
 `chrome://newtab/` excludes Chrome's new-tab page. A URL prefix must include its
 scheme (`http`, `https`, `file`, `about`, `chrome`, `edge` or an extension
 scheme). A port (`private.example:443`)
 or a pasted `https://private.example` is accepted and normalized. Lines that do
 not reduce to a bare host are refused on save with a message rather than stored
-as rules that never match. Blank lists preserve normal tracking. These rules
+as rules that never match. Single-label intranet hosts such as `nas` and
+`my_host` are also accepted. URL prefixes match both the text entered and its
+browser-normalized URL form (scheme/host case, punycode, and percent-encoding).
+Path case is significant: `https://example.com/Private/` does not match
+`https://example.com/private/`. Blank lists preserve normal tracking. These rules
 apply before this extension logs or sends a matching tab's URL and title.
 
 Existing history is not deleted, desktop window watchers may still record the

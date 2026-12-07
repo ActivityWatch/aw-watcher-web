@@ -105,10 +105,12 @@ describe('audible set capture', () => {
     expect(client.heartbeat).not.toHaveBeenCalled()
   })
 
-  it('filters private/missing metadata, works without a foreground tab, and observes removal', async () => {
+  it('filters private/muted/missing metadata, works without a foreground tab, and observes removal', async () => {
     mocks.active.mockResolvedValue(undefined)
     mocks.query.mockResolvedValue([
       tab(3, { incognito: true }),
+      tab(7, { mutedInfo: { muted: true } }),
+      tab(9, { mutedInfo: { muted: false } }),
       tab(4, { title: '' }),
       tab(5, { url: undefined }),
       tab(6, { id: undefined }),
@@ -118,7 +120,7 @@ describe('audible set capture', () => {
     await media.sample()
     expect(
       client.heartbeat.mock.calls[0][2].data.tabs.map((t: any) => t.tabId),
-    ).toEqual([8])
+    ).toEqual([8, 9])
     mocks.query.mockResolvedValue([])
     await media.sample()
     expect(client.heartbeat.mock.calls[1][2].data).toEqual({ tabs: [] })

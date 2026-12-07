@@ -129,6 +129,9 @@ export function createMediaCapture(client: AWClient) {
             tab.id !== undefined &&
             tab.id !== foreground?.id &&
             !tab.incognito &&
+            // `audible` stays true for a tab the user muted; the README and
+            // settings promise muted playback is not recorded.
+            !tab.mutedInfo?.muted &&
             Boolean(tab.url && tab.title),
         )
         .map((tab) => ({

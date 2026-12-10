@@ -4,12 +4,14 @@ import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import { getBucketId, sendHeartbeat } from './client'
 import {
+  getCaptureExclusions,
   getEnabled,
   getHeartbeatData,
   getProfileName,
   setHeartbeatData,
 } from '../storage'
 import deepEqual from 'deep-equal'
+import { CaptureExclusions, isCaptureExcluded } from '../capture-exclusions'
 import * as punycode from 'punycode.js'
 
 function decodeURL(url: string): string {
@@ -34,6 +36,22 @@ function decodeURL(url: string): string {
   } catch (e) {
     console.error('Error decoding URL:', e)
     return url
+  }
+}
+
+// Stored URLs use Unicode hosts for display. Also re-check the browser's
+// ASCII-host representation so newly added punycode prefixes stop replay.
+function isExcludedEvent(
+  data: IEvent['data'] | null | undefined,
+  exclusions: CaptureExclusions,
+): boolean {
+  if (!data || typeof data.url !== 'string') return false
+  if (isCaptureExcluded(data.url, exclusions)) return true
+  try {
+    return isCaptureExcluded(new URL(data.url).href, exclusions)
+  } catch {
+    // Malformed historical URLs have no canonical representation.
+    return false
   }
 }
 
@@ -77,8 +95,51 @@ async function heartbeat(
     return
   }
 
-  if (!tab.url || !tab.title) {
-    console.warn('Ignoring heartbeat because tab is missing URL or title')
+  if (!tab.url) {
+    console.warn('Ignoring heartbeat because tab is missing URL')
+    return
+  }
+
+  const exclusions = await getCaptureExclusions()
+  if (isCaptureExcluded(tab.url, exclusions)) {
+    // Close the previous event before the gap. Without this, the last
+    // heartbeat for the permitted page stays at its previous timestamp and
+    // nothing later merges into it, so the permitted time between that
+    // heartbeat and the switch is lost — up to one heartbeat interval on
+    // every switch into an excluded page. Sending previousData here leaks
+    // nothing about the excluded tab.
+    //
+    // The pulsetime argument below is a *merge window*, not a duration: the
+    // server merges the heartbeat into the previous event only when
+    // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
+    // `last.duration = timestamp - last.timestamp` (see
+    // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
+    // `now - 1` therefore ends the permitted event one millisecond before the
+    // switch; the window never extends it into the excluded interval. Passing
+    // 0 here would make the merge fail and insert a duplicate zero-duration
+    // event instead.
+    const previousData = await getHeartbeatData()
+    // Persist the gap before network work: a failed close must not leave the
+    // old page available to replay across later excluded samples. Even a
+    // return to the same URL must start a fresh pulse.
+    await setHeartbeatData(null)
+    if (previousData && !isExcludedEvent(previousData, exclusions)) {
+      console.debug(
+        `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
+      )
+      await sendHeartbeat(
+        client,
+        await getBucketId(),
+        new Date(now.getTime() - 1),
+        previousData,
+        config.heartbeat.intervalInSeconds + 20,
+      )
+    }
+    return
+  }
+
+  if (!tab.title) {
+    console.warn('Ignoring heartbeat because tab is missing title')
     return
   }
 
@@ -106,7 +167,8 @@ async function heartbeat(
     data.tab_group_color = group.color
   }
   const previousData = await getHeartbeatData()
-  if (previousData && !deepEqual(previousData, data)) {
+  const previousExcluded = isExcludedEvent(previousData, exclusions)
+  if (previousData && !previousExcluded && !deepEqual(previousData, data)) {
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,
     )
@@ -124,7 +186,9 @@ async function heartbeat(
     await getBucketId(),
     now,
     data,
-    config.heartbeat.intervalInSeconds + 20,
+    previousData === null || previousExcluded
+      ? 0
+      : config.heartbeat.intervalInSeconds + 20,
   )
   await setHeartbeatData(data)
 }
@@ -181,7 +245,7 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
   await queueHeartbeat(async () => {
     const activeWindowTab = await getActiveWindowTab()
     const tabs = await getTabs()
-    console.debug('Sending initial heartbeat', activeWindowTab?.url)
+    console.debug('Sending initial heartbeat')
     await heartbeat(client, activeWindowTab, tabs.length, now)
   })
 }
@@ -195,7 +259,7 @@ export const heartbeatAlarmListener =
     await queueHeartbeat(async () => {
       const [activeWindowTab, tabCount] = await lookup
       if (!activeWindowTab) return
-      console.debug('Sending heartbeat for alarm', activeWindowTab.url)
+      console.debug('Sending heartbeat for alarm')
       await heartbeat(client, activeWindowTab, tabCount, now)
     })
   }
@@ -207,7 +271,7 @@ export const tabActivatedListener =
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
       const [tab, tabCount] = await lookup
-      console.debug('Sending heartbeat for tab activation', tab?.url)
+      console.debug('Sending heartbeat for tab activation')
       await heartbeat(client, tab, tabCount, now)
     })
   }
@@ -234,7 +298,7 @@ export const tabUpdatedListener =
       if (activeWindowTab?.id !== tabId) return
 
       const tabs = await getTabs()
-      console.debug('Sending heartbeat for tab update', tabSnapshot.url)
+      console.debug('Sending heartbeat for tab update')
       await heartbeat(client, tabSnapshot, tabs.length, now)
     })
   }

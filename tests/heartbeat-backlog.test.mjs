@@ -48,6 +48,7 @@ export const state = {
   browserName: 'chrome',
   browserNameUserSelected: false,
 }
+export const getCaptureExclusions = async () => ({ hostnames: [], urlPrefixes: [] })
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
 export const getHeartbeatData = async () => state.heartbeatData
@@ -86,6 +87,7 @@ const MODULE_MAP = {
     '../config': './stub-config.mjs',
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
+    '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
@@ -132,6 +134,14 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
+        const exclusions = await readFile(
+            join(SRC_DIR, '../capture-exclusions.ts'),
+            'utf8',
+        )
+        await writeFile(
+            join(dir, 'capture-exclusions.mjs'),
+            transpile(exclusions, 'capture-exclusions.ts'),
+        )
         for (const name of ['helpers', 'heartbeat', 'browserFork']) {
             const source = await readFile(
                 join(SRC_DIR, `${name}.ts`),

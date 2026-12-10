@@ -27,25 +27,32 @@ async function waitForKey<T>(key: string, desiredValue: T) {
 type SyncStatus = { success?: boolean; date?: string }
 export const getSyncStatus = (): Promise<SyncStatus> =>
   browser.storage.local
-    .get(['lastSyncSuccess', 'lastSync'])
-    .then(({ lastSyncSuccess, lastSync }) => ({
+    .get(['lastSyncSuccess', 'lastSuccessfulSync'])
+    .then(({ lastSyncSuccess, lastSuccessfulSync }) => ({
       success:
         lastSyncSuccess === undefined
           ? lastSyncSuccess
           : Boolean(lastSyncSuccess),
-      date: lastSync === undefined ? lastSync : String(lastSync),
+      date:
+        lastSuccessfulSync === undefined
+          ? lastSuccessfulSync
+          : String(lastSuccessfulSync),
     }))
+// Use a new key: legacy `lastSync` includes failed attempts and cannot reliably
+// tell us when data last reached the server. After upgrading, the date stays
+// unknown until a successful send; subsequent failures leave that date alone.
 export const setSyncStatus = (lastSyncSuccess: boolean) =>
-  browser.storage.local.set({
-    lastSyncSuccess,
-    lastSync: new Date().toISOString(),
-  })
+  browser.storage.local.set(
+    lastSyncSuccess
+      ? { lastSyncSuccess, lastSuccessfulSync: new Date().toISOString() }
+      : { lastSyncSuccess },
+  )
 export const watchSyncSuccess = (
   cb: (success: boolean | undefined) => void | Promise<void>,
 ) => watchKey('lastSyncSuccess', cb)
 export const watchSyncDate = (
   cb: (date: string | undefined) => void | Promise<void>,
-) => watchKey('lastSync', cb)
+) => watchKey('lastSuccessfulSync', cb)
 
 type ConsentStatus = { consent?: boolean; required?: boolean }
 export const getConsentStatus = async (): Promise<ConsentStatus> =>

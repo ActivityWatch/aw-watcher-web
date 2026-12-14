@@ -544,6 +544,61 @@ test('a background tab with a live title does not reset the active tab throttle'
     )
 })
 
+test('a background title update does not suppress the first change after activation', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T02:30:00Z'),
+    })
+    const active = makeTab({ id: 310, title: 'Active' })
+    const background = makeTab({
+        id: 311,
+        url: 'https://mail.example.com/',
+        title: 'Mail (3)',
+    })
+    browser.state.tabs = [active, background]
+    browser.state.activeTabId = active.id
+
+    // Dropped for a background tab: must not open a throttle window.
+    background.title = 'Mail (4)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(sentData(), [])
+
+    // Activation sends the current title, so the next change is a real one.
+    browser.state.activeTabId = background.id
+    await heartbeat.tabActivatedListener(CLIENT)({
+        tabId: background.id,
+        windowId: 1,
+    })
+    t.mock.timers.tick(1000)
+    background.title = 'Mail (0)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Mail (4)', 'Mail (4)', 'Mail (0)'],
+    )
+
+    // Throttling still applies within the window opened by that send.
+    t.mock.timers.tick(1000)
+    background.title = 'Mail (1)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Mail (4)', 'Mail (4)', 'Mail (0)'],
+    )
+})
+
 for (const kind of ['URL', 'group']) {
     test(`a ${kind} change resets the title throttle when returning to the same URL`, async (t) => {
         t.mock.timers.enable({

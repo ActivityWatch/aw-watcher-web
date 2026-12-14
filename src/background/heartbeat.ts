@@ -216,23 +216,25 @@ export const tabActivatedListener =
 // second or two, and each change splits the event. Send at most one title-only
 // update per tab and URL per heartbeat interval; the heartbeat alarm still
 // records the current title (#304). URL and tab group changes are never throttled.
-let lastTitleOnlyUpdate: { tabId: number; url?: string; at: number } | undefined
+// Keyed by tab, so a background tab with its own live title cannot reset the
+// active tab's window.
+const lastTitleOnlyUpdate = new Map<number, { url?: string; at: number }>()
 
 function throttleTitleOnlyUpdate(
   tabId: number,
   url: string | undefined,
   now: Date,
 ): boolean {
-  const last = lastTitleOnlyUpdate
-  if (
-    last &&
-    last.tabId === tabId &&
-    last.url === url &&
-    now.getTime() - last.at < config.heartbeat.intervalInSeconds * 1000
-  ) {
+  const windowMs = config.heartbeat.intervalInSeconds * 1000
+  const last = lastTitleOnlyUpdate.get(tabId)
+  if (last && last.url === url && now.getTime() - last.at < windowMs) {
     return true
   }
-  lastTitleOnlyUpdate = { tabId, url, at: now.getTime() }
+  // Drop expired entries so closed tabs do not accumulate.
+  for (const [id, entry] of lastTitleOnlyUpdate) {
+    if (now.getTime() - entry.at >= windowMs) lastTitleOnlyUpdate.delete(id)
+  }
+  lastTitleOnlyUpdate.set(tabId, { url, at: now.getTime() })
   return false
 }
 

@@ -509,3 +509,37 @@ test('a URL change is not throttled by a recent title-only update', async (t) =>
         ],
     )
 })
+
+test('a background tab with a live title does not reset the active tab throttle', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T02:00:00Z'),
+    })
+    const active = makeTab({ id: 306, title: 'Active 1' })
+    const background = makeTab({
+        id: 307,
+        url: 'https://example.org/',
+        title: 'BG 1',
+    })
+    browser.state.tabs = [active, background]
+    browser.state.activeTabId = active.id
+    for (const n of [1, 2, 3]) {
+        background.title = `BG ${n}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            background.id,
+            { title: background.title },
+            background,
+        )
+        active.title = `Active ${n}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            active.id,
+            { title: active.title },
+            active,
+        )
+        t.mock.timers.tick(1500)
+    }
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Active 1'],
+    )
+})

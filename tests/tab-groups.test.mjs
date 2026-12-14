@@ -646,3 +646,35 @@ for (const kind of ['URL', 'group']) {
         assert.equal(client.sent.length, sendsBeforeTitle + 2)
     })
 }
+
+// Throttling deliberately samples title churn, including multi-stage page loads.
+// A navigation resets the window for the first title, not every later title.
+test('the alarm samples the settled title after throttling post-navigation churn', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T04:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 312, title: 'Old page' }))
+    const update = heartbeat.tabUpdatedListener(CLIENT)
+    tab.url = 'https://example.com/video'
+    await update(tab.id, { url: tab.url }, tab)
+
+    t.mock.timers.tick(200)
+    tab.title = 'YouTube'
+    await update(tab.id, { title: tab.title }, tab)
+    const sendsAfterFirstTitle = client.sent.length
+
+    t.mock.timers.tick(600)
+    tab.title = 'Video name - YouTube'
+    await update(tab.id, { title: tab.title }, tab)
+    assert.equal(client.sent.length, sendsAfterFirstTitle)
+    assert.equal(sentData().at(-1).title, 'YouTube')
+
+    // The alarm must read the live tab, not the last title-only snapshot.
+    t.mock.timers.tick(59_200)
+    await heartbeat.heartbeatAlarmListener(CLIENT)({ name: 'heartbeat' })
+    assert.equal(client.sent.length, sendsAfterFirstTitle + 2)
+    assert.equal(sentData().at(-1).title, 'Video name - YouTube')
+    assert.equal(sentData().at(-1).url, tab.url)
+    assert.equal(client.sent.at(-1).timestamp.getTime(), Date.now())
+})

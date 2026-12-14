@@ -543,3 +543,51 @@ test('a background tab with a live title does not reset the active tab throttle'
         ['Active 1'],
     )
 })
+
+for (const kind of ['URL', 'group']) {
+    test(`a ${kind} change resets the title throttle when returning to the same URL`, async (t) => {
+        t.mock.timers.enable({
+            apis: ['Date'],
+            now: Date.parse('2026-12-14T03:00:00Z'),
+        })
+        const tab = useTab(
+            makeTab({
+                id: kind === 'URL' ? 308 : 309,
+                title: 'Ticker 1',
+            }),
+        )
+        const update = heartbeat.tabUpdatedListener(CLIENT)
+        await update(tab.id, { title: tab.title }, tab)
+
+        t.mock.timers.tick(5000)
+        if (kind === 'URL') {
+            tab.url = 'https://example.com/next'
+            tab.title = 'Next page'
+            await update(tab.id, { url: tab.url }, tab)
+            t.mock.timers.tick(5000)
+            tab.url = BASE.url
+            await update(tab.id, { url: tab.url }, tab)
+        } else {
+            tab.groupId = 7
+            await update(tab.id, { groupId: tab.groupId }, tab)
+        }
+        const sendsBeforeTitle = client.sent.length
+
+        t.mock.timers.tick(1000)
+        tab.title = 'Real page title'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, sendsBeforeTitle + 2)
+        assert.equal(sentData().at(-1).title, 'Real page title')
+        assert.equal(sentData().at(-1).url, BASE.url)
+        assert.equal(
+            sentData().at(-1).tab_group,
+            kind === 'group' ? 'Work' : undefined,
+        )
+
+        // Resetting the window must not disable subsequent title throttling.
+        t.mock.timers.tick(1000)
+        tab.title = 'Real page title (1)'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, sendsBeforeTitle + 2)
+    })
+}

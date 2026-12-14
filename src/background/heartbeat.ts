@@ -257,6 +257,9 @@ export const tabUpdatedListener =
     const titleOnly =
       changeInfo.url === undefined && changeInfo.groupId === undefined
     if (titleOnly && throttleTitleOnlyUpdate(tabId, tab.url, now)) return
+    // Navigation (including away and back to the same URL) and group changes
+    // start a new context whose first title update must not inherit the old window.
+    if (!titleOnly) lastTitleOnlyUpdate.delete(tabId)
 
     const tabSnapshot = snapshotTab(tab)
     await queueHeartbeat(async () => {

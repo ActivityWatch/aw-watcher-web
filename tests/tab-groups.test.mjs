@@ -439,3 +439,73 @@ test('slow group lookups keep overlapping updates in event order', async () => {
         tab_group_color: 'red',
     })
 })
+
+// Title-only updates (#304). Live-updating titles (price tickers, timers, unread
+// counters) change every second or two; each change used to split the event.
+// Distinct tab ids keep the module-level throttle state from leaking across tests.
+test('rapid title-only updates on one URL send one heartbeat per interval', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T00:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 304, title: 'BTC 48,158.0' }))
+    for (const price of ['48,158.0', '48,157.9', '48,158.3', '48,157.2']) {
+        tab.title = `BTC ${price}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            tab.id,
+            { title: tab.title },
+            tab,
+        )
+        t.mock.timers.tick(1500)
+    }
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['BTC 48,158.0'],
+    )
+
+    t.mock.timers.tick(60_000)
+    tab.title = 'BTC 48,160.1'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['BTC 48,158.0', 'BTC 48,158.0', 'BTC 48,160.1'],
+    )
+})
+
+test('a URL change is not throttled by a recent title-only update', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T01:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 305, title: 'Ticker 1' }))
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    t.mock.timers.tick(1000)
+    tab.url = 'https://example.com/next'
+    tab.title = 'Next'
+    await heartbeat.tabUpdatedListener(CLIENT)(tab.id, { url: tab.url }, tab)
+    t.mock.timers.tick(1000)
+    tab.title = 'Next page'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    assert.deepEqual(
+        sentData().map((data) => [data.url, data.title]),
+        [
+            ['https://example.com/', 'Ticker 1'],
+            ['https://example.com/', 'Ticker 1'],
+            ['https://example.com/next', 'Next'],
+            ['https://example.com/next', 'Next'],
+            ['https://example.com/next', 'Next page'],
+        ],
+    )
+})

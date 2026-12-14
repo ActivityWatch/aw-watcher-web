@@ -212,6 +212,30 @@ export const tabActivatedListener =
     })
   }
 
+// A live-updating <title> (price tickers, timers, unread counters) changes every
+// second or two, and each change splits the event. Send at most one title-only
+// update per tab and URL per heartbeat interval; the heartbeat alarm still
+// records the current title (#304). URL and tab group changes are never throttled.
+let lastTitleOnlyUpdate: { tabId: number; url?: string; at: number } | undefined
+
+function throttleTitleOnlyUpdate(
+  tabId: number,
+  url: string | undefined,
+  now: Date,
+): boolean {
+  const last = lastTitleOnlyUpdate
+  if (
+    last &&
+    last.tabId === tabId &&
+    last.url === url &&
+    now.getTime() - last.at < config.heartbeat.intervalInSeconds * 1000
+  ) {
+    return true
+  }
+  lastTitleOnlyUpdate = { tabId, url, at: now.getTime() }
+  return false
+}
+
 export const tabUpdatedListener =
   (client: AWClient) =>
   async (
@@ -228,6 +252,10 @@ export const tabUpdatedListener =
     }
 
     const now = new Date()
+    const titleOnly =
+      changeInfo.url === undefined && changeInfo.groupId === undefined
+    if (titleOnly && throttleTitleOnlyUpdate(tabId, tab.url, now)) return
+
     const tabSnapshot = snapshotTab(tab)
     await queueHeartbeat(async () => {
       const activeWindowTab = await getActiveWindowTab()

@@ -12,7 +12,8 @@ import {
   getServerPort,
   setServerPort,
 } from '../storage'
-import { parseServerPort } from '../background/serverUrl'
+import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
+import config from '../config'
 import { detectBrowser } from '../background/helpers'
 
 let optionsReady = false
@@ -77,9 +78,12 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     await setBrowserNameUserSelected(true)
     await setHostname(hostname)
     await setProfileName(profileName)
-    // The last heartbeat belongs to the old server: drop it so the next
-    // heartbeat after reload doesn't replay a stale page into the new one.
-    if (serverPort !== (await getServerPort())) {
+    // Drop the last heartbeat only when the effective destination changes,
+    // not when switching between blank and an explicit default port.
+    if (
+      serverBaseUrl(serverPort, config.isDevelopment) !==
+      serverBaseUrl(await getServerPort(), config.isDevelopment)
+    ) {
       await browser.storage.local.remove('heartbeatData')
     }
     if (serverPort !== undefined) {

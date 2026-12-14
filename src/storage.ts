@@ -12,15 +12,26 @@ function watchKey<T>(key: string, cb: (value: T) => void | Promise<void>) {
   return () => browser.storage.local.onChanged.removeListener(listener)
 }
 
-async function waitForKey<T>(key: string, desiredValue: T) {
-  const value = await browser.storage.local.get(key).then((_) => _[key])
-  if (value === desiredValue) return
-  return new Promise<void>((resolve) => {
-    const unsubscribe = watchKey<T>(key, (value) => {
-      if (value !== desiredValue) return
-      resolve()
+// Subscribe before reading: a write whose change event arrives before the
+// read's response would otherwise be missed, and the wait would never end.
+function waitForKey<T>(key: string, desiredValue: T) {
+  return new Promise<void>((resolve, reject) => {
+    const done = () => {
       unsubscribe()
+      resolve()
+    }
+    const unsubscribe = watchKey<T>(key, (value) => {
+      if (value === desiredValue) done()
     })
+    browser.storage.local.get(key).then(
+      (_) => {
+        if (_[key] === desiredValue) done()
+      },
+      (err) => {
+        unsubscribe()
+        reject(err)
+      },
+    )
   })
 }
 

@@ -6,7 +6,12 @@ import {
   tabActivatedListener,
   tabUpdatedListener,
 } from './heartbeat'
-import { getClient, detectHostname, loadApiKey } from './client'
+import {
+  getClient,
+  detectHostname,
+  loadApiKey,
+  trackHostnameLookup,
+} from './client'
 import { getIsConsentRequired, installAction } from './consent'
 import {
   getConsentStatus,
@@ -29,7 +34,7 @@ async function autodetectHostname(client: ReturnType<typeof getClient>) {
   if (hostname === undefined) {
     const detectedHostname = await detectHostname(client)
     if (detectedHostname !== undefined) {
-      setHostname(detectedHostname)
+      await setHostname(detectedHostname)
     }
   }
 }
@@ -42,6 +47,10 @@ const client = getClient()
 const clientReady = loadApiKey(client)
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  // Start before enabling, so every heartbeat sent once enabled waits for it.
+  const hostnameDetected = trackHostnameLookup(
+    clientReady.then(() => autodetectHostname(client)),
+  )
   const { consent } = await getConsentStatus()
   const isConsentRequired = await getConsentRequired()
   if (installAction(isConsentRequired, consent) === 'enable') {
@@ -63,8 +72,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     })
   }
 
-  await clientReady
-  await autodetectHostname(client)
+  await hostnameDetected
 })
 
 console.debug('Creating alarms and tab listeners')

@@ -113,7 +113,17 @@ export async function sendHeartbeat(
     })
 }
 
+// The hostname lookup started on install. getBucketId waits for it, so
+// heartbeats sent right after install don't go to a bucket without the
+// hostname. A failed lookup still lets them through.
+let hostnameLookup: Promise<unknown> = Promise.resolve()
+export const trackHostnameLookup = <T>(lookup: Promise<T>): Promise<T> => {
+  hostnameLookup = lookup.catch(() => undefined)
+  return lookup
+}
+
 export const getBucketId = async (): Promise<string> => {
+  await hostnameLookup
   const browser = await getBrowser()
   const hostname = await getHostname()
   if (hostname !== undefined) {

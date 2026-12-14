@@ -98,6 +98,7 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             async detectHostname() {
                 return 'synthetic-host'
             },
+            trackHostnameLookup: (lookup) => lookup,
         },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,

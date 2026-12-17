@@ -4,9 +4,10 @@ name: Release
 # publishes to the extension stores when credentials are configured.
 #
 # To (re)publish an existing tag, e.g. after a store step failed, run it by hand:
-#   gh workflow run release.yml -f tag=v1.2.3
+#   gh workflow run release.yml -f tag=v1.2.3 -f stores=chrome
 # This builds the tag's source with this workflow and leaves an existing
-# GitHub release's assets alone.
+# GitHub release's assets alone. Limit `stores` to the ones that failed: the
+# stores reject a version they already have, which would fail the run.
 #
 # Store publishing requires these repository secrets:
 #   Chrome Web Store (https://github.com/fregante/chrome-webstore-upload/blob/main/How%20to%20generate%20Google%20API%20keys.md):
@@ -29,6 +30,10 @@ on:
       tag:
         description: 'Existing version tag to build and publish (e.g. v1.2.3)'
         required: true
+      stores:
+        description: 'Comma-separated stores to publish to (chrome, firefox, edge)'
+        required: true
+        default: 'chrome,firefox,edge'
 
 permissions:
   contents: write
@@ -38,14 +43,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      STORES_INPUT: ${{ inputs.stores || 'chrome,firefox,edge' }}
 
     steps:
-      - name: Validate tag
+      - name: Validate inputs
         run: |
           case "$TAG" in
             v[0-9]*) ;;
             *) echo "::error::Not a version tag: '$TAG'"; exit 1 ;;
           esac
+          # Normalize to ",a,b," so steps can match ",chrome," etc.
+          stores=",$(echo "$STORES_INPUT" | tr -d ' '),"
+          for s in $(echo "$stores" | tr ',' ' '); do
+            case "$s" in
+              chrome|firefox|edge) ;;
+              *) echo "::error::Unknown store: '$s' (expected chrome, firefox or edge)"; exit 1 ;;
+            esac
+          done
+          echo "STORES=$stores" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -131,7 +146,7 @@ jobs:
 
       - name: Publish to Chrome Web Store
         id: cws
-        if: steps.creds.outputs.cws == 'true'
+        if: steps.creds.outputs.cws == 'true' && contains(env.STORES, ',chrome,')
         continue-on-error: true
         env:
           EXTENSION_ID: nglaklhklhcoonedhgnpgddginnjdadi
@@ -145,7 +160,7 @@ jobs:
 
       - name: Publish to Mozilla Add-ons
         id: amo
-        if: steps.creds.outputs.amo == 'true'
+        if: steps.creds.outputs.amo == 'true' && contains(env.STORES, ',firefox,')
         continue-on-error: true
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
@@ -161,7 +176,7 @@ jobs:
 
       - name: Publish to Microsoft Edge Add-ons
         id: edge
-        if: steps.creds.outputs.edge == 'true'
+        if: steps.creds.outputs.edge == 'true' && contains(env.STORES, ',edge,')
         continue-on-error: true
         env:
           PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}

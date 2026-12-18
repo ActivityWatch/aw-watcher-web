@@ -13,6 +13,7 @@ import {
   trackHostnameLookup,
 } from './client'
 import { getIsConsentRequired, installAction } from './consent'
+import { createMediaCapture } from './media'
 import {
   getConsentStatus,
   getHostname,
@@ -45,6 +46,15 @@ console.info('Starting...')
 console.debug('Creating client')
 const client = getClient()
 const clientReady = loadApiKey(client)
+const media = createMediaCapture(client)
+
+// Register synchronously so service-worker wakeups deliver control changes.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return
+  if ('enabled' in changes || 'trackBackgroundMedia' in changes) {
+    void media.settingsChanged()
+  }
+})
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
   // Start before enabling, so every heartbeat sent once enabled waits for it.
@@ -81,7 +91,10 @@ browser.alarms.create(config.heartbeat.alarmName, {
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
   await clientReady
-  return heartbeatAlarmListener(client)(alarm)
+  await Promise.all([
+    heartbeatAlarmListener(client)(alarm),
+    alarm.name === config.heartbeat.alarmName ? media.sample() : undefined,
+  ])
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
   await clientReady
@@ -99,7 +112,7 @@ clientReady
     console.debug('Waiting for enable before sending initial heartbeat'),
   )
   .then(waitForEnabled)
-  .then(() => sendInitialHeartbeat(client))
+  .then(() => Promise.all([sendInitialHeartbeat(client), media.sample()]))
   .then(() => console.info('Started successfully'))
   .catch((err) => console.error('Failed to initialize extension:', err))
 
@@ -133,6 +146,20 @@ async function setupOffscreen() {
 }
 
 browser.runtime.onMessage.addListener((message: any) => {
+  if (
+    message.type === 'SET_MEDIA_CAPTURE' &&
+    typeof message.enabled === 'boolean'
+  ) {
+    // Settings waits for this acknowledgement before reload, so opt-out can
+    // clear the old bucket even when browser/hostname settings also change.
+    return clientReady.then(async () => {
+      await browser.storage.local.set({
+        trackBackgroundMedia: message.enabled,
+      })
+      await media.settingsChanged()
+      return { status: 'ok' }
+    })
+  }
   if (message.type === 'KEEP_ALIVE') {
     return Promise.resolve({ status: 'ok' })
   }

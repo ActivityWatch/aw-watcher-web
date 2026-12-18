@@ -88,6 +88,7 @@ const MODULE_MAP = {
     '../storage': './stub-storage.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    './url': './url.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     // punycode.js is CJS with no detectable named exports, so a namespace
     // import has no toUnicode under Node; re-export it like the bundler does.
@@ -132,7 +133,7 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
-        for (const name of ['helpers', 'heartbeat', 'browserFork']) {
+        for (const name of ['helpers', 'heartbeat', 'browserFork', 'url']) {
             const source = await readFile(
                 join(SRC_DIR, `${name}.ts`),
                 'utf8',

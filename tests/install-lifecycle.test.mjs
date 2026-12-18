@@ -48,6 +48,7 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             getURL: (path) => path,
         },
         storage: {
+            onChanged: noopEvent,
             managed: {
                 async get() {
                     return managed
@@ -101,6 +102,12 @@ async function install({ reason, enabled, consent, requireConsent, managed }) {
             trackHostnameLookup: (lookup) => lookup,
         },
         './consent': loadSource('background/consent.ts', {}),
+        './media': {
+            createMediaCapture: () => ({
+                async sample() {},
+                async settingsChanged() {},
+            }),
+        },
         '../storage': storage,
     })
     for (const listener of listeners) await listener({ reason })

@@ -47,7 +47,7 @@ export async function isActivityWatch(
     return (
       typeof info?.hostname === 'string' &&
       typeof info?.version === 'string' &&
-      typeof info?.testing === 'boolean'
+      info?.testing === false
     )
   } catch {
     return false
@@ -56,22 +56,37 @@ export async function isActivityWatch(
   }
 }
 
+export type ServerUrlSource =
+  | 'configured'
+  | 'default'
+  | 'discovered'
+  | 'unresolved'
+
+export interface ServerDiscoveryResult {
+  url: string
+  source: ServerUrlSource
+}
+
 /**
  * Like `serverBaseUrl`, but when no port is configured and the default port does not
  * answer, look for an ActivityWatch server on aw-tauri's fixed fallback ports. An explicit
  * port and the development port are never second-guessed.
+ *
+ * Returns both the URL and how it was chosen so callers can:
+ * - retry discovery later when `source === 'unresolved'` (browser started before aw-tauri)
+ * - avoid attaching a stored API key to an unauthenticated `'discovered'` fallback port
  */
-export async function resolveServerBaseUrl(
+export async function discoverServerBaseUrl(
   port: unknown,
   testing: boolean,
   fetchImpl: FetchLike,
   timeoutMs = 750,
-): Promise<string> {
+): Promise<ServerDiscoveryResult> {
   if (testing || parseServerPort(port) !== undefined) {
-    return serverBaseUrl(port, testing)
+    return { url: serverBaseUrl(port, testing), source: 'configured' }
   }
   if (await isActivityWatch(DEFAULT_PORT, fetchImpl, timeoutMs)) {
-    return serverBaseUrl(undefined, false)
+    return { url: serverBaseUrl(undefined, false), source: 'default' }
   }
   const found = await Promise.all(
     FALLBACK_PORTS.map((candidate) =>
@@ -80,6 +95,21 @@ export async function resolveServerBaseUrl(
   )
   const index = found.indexOf(true)
   return index === -1
-    ? serverBaseUrl(undefined, false)
-    : serverBaseUrl(FALLBACK_PORTS[index], false)
+    ? { url: serverBaseUrl(undefined, false), source: 'unresolved' }
+    : { url: serverBaseUrl(FALLBACK_PORTS[index], false), source: 'discovered' }
+}
+
+export async function resolveServerBaseUrl(
+  port: unknown,
+  testing: boolean,
+  fetchImpl: FetchLike,
+  timeoutMs = 750,
+): Promise<string> {
+  const { url } = await discoverServerBaseUrl(
+    port,
+    testing,
+    fetchImpl,
+    timeoutMs,
+  )
+  return url
 }

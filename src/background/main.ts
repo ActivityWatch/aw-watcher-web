@@ -47,7 +47,29 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-const clientReady = loadClientSettings(client)
+let serverResolved = false
+let discoveryInFlight: Promise<void> | null = null
+
+/**
+ * Resolve the server URL and load settings. If no server answered at startup
+ * (e.g. browser launched before aw-tauri), later events retry discovery until
+ * a server responds.
+ */
+function ensureClientReady(): Promise<void> {
+  if (serverResolved) return Promise.resolve()
+  if (discoveryInFlight) return discoveryInFlight
+  discoveryInFlight = loadClientSettings(client)
+    .then(async (result) => {
+      serverResolved = result.source !== 'unresolved'
+      await setBaseUrl(client.baseURL)
+    })
+    .finally(() => {
+      discoveryInFlight = null
+    })
+  return discoveryInFlight
+}
+
+const clientReady = ensureClientReady()
 // Detect on every start, not only on install/update: if aw-server was not
 // running at install time, events would otherwise keep going to the
 // hostname-less bucket. getBucketId() waits for this lookup, and a failure
@@ -106,15 +128,15 @@ browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await ready
+  await Promise.all([ensureClientReady(), consentReady, titlesReady])
   return heartbeatAlarmListener(client)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await ready
+  await Promise.all([ensureClientReady(), consentReady, titlesReady])
   return tabActivatedListener(client)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await ready
+  await Promise.all([ensureClientReady(), consentReady, titlesReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
 browser.tabs.onRemoved.addListener(async (tabId) => {
@@ -127,7 +149,6 @@ setupUrlInTitle()
 
 console.debug('Setting base url')
 ready
-  .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),
   )

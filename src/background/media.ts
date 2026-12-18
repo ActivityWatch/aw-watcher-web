@@ -34,6 +34,15 @@ export function createMediaCapture(client: AWClient) {
     return settings.enabled === true && settings.trackBackgroundMedia === true
   }
 
+  // Resolve the settings read BEFORE comparing generations: an opt-out that
+  // lands while the read is in flight bumps `generation`, but the read may still
+  // return the stale enabled value. Evaluating the comparison first would let
+  // that stale `true` through.
+  async function isCurrent(expectedGeneration: number) {
+    const on = await enabled()
+    return on && expectedGeneration === generation
+  }
+
   async function send(
     bucketId: string,
     tabs: AudibleTab[],
@@ -49,11 +58,7 @@ export function createMediaCapture(client: AWClient) {
     // earlier heartbeat (e.g. closing a stale bucket) before reaching here, so
     // re-check right before transmission. Empty snapshots are always allowed:
     // they close an open bucket and carry no metadata.
-    if (
-      tabs.length &&
-      (expectedGeneration !== generation || !(await enabled()))
-    )
-      return
+    if (tabs.length && !(await isCurrent(expectedGeneration))) return
     // aw-client's public EventData type allows scalars only, but both server
     // APIs accept JSON objects/arrays. Keep the schema typed here and limit
     // the compatibility cast to this transport boundary.
@@ -69,11 +74,7 @@ export function createMediaCapture(client: AWClient) {
         event,
       )
     } catch {
-      if (
-        tabs.length &&
-        (expectedGeneration !== generation || !(await enabled()))
-      )
-        return
+      if (tabs.length && !(await isCurrent(expectedGeneration))) return
       // Bounded recreation/retry, always using the media type. Do not call
       // the foreground helper: it retries bucket creation forever.
       await client.ensureBucket(
@@ -81,11 +82,7 @@ export function createMediaCapture(client: AWClient) {
         'web.tab.audible',
         (await getHostname()) ?? 'unknown',
       )
-      if (
-        tabs.length &&
-        (expectedGeneration !== generation || !(await enabled()))
-      )
-        return
+      if (tabs.length && !(await isCurrent(expectedGeneration))) return
       await client.heartbeat(
         bucketId,
         config.heartbeat.intervalInSeconds + 20,
@@ -146,7 +143,7 @@ export function createMediaCapture(client: AWClient) {
         hostname === undefined ? '' : `_${hostname}`
       }`
       // A delayed query must not publish metadata after a control change.
-      if (expectedGeneration !== generation || !(await enabled())) return
+      if (!(await isCurrent(expectedGeneration))) return
       // A new hostname/browser name moves samples to a new bucket. Close the
       // old one so its last audible set does not extend without a closing event.
       if (recordedBucket && recordedBucket !== bucketId) {

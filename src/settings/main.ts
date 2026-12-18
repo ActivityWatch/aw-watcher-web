@@ -10,7 +10,7 @@ import {
   getProfileName,
   setProfileName,
 } from '../storage'
-import { detectBrowser } from '../background/helpers'
+import { detectBrowser, getBrowser } from '../background/helpers'
 
 let optionsReady = false
 
@@ -91,7 +91,10 @@ function toggleCustomBrowserInput(): void {
 
 async function restoreOptions(): Promise<void> {
   try {
-    const browserName = await getBrowserName()
+    // Before the first heartbeat nothing is stored yet (on Firefox, until
+    // consent is given). Show the detected browser instead of the dropdown's
+    // first option, which Save would otherwise persist as an explicit choice.
+    const browserName = (await getBrowserName()) || (await getBrowser())
     const browserSelect = document.querySelector<HTMLSelectElement>('#browser')
     const customInput =
       document.querySelector<HTMLInputElement>('#customBrowser')

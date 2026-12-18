@@ -49,10 +49,18 @@ export const state = {
   browserNameUserSelected: false,
 }
 export const getEnabled = async () => state.enabled
+export const getPauseWhenUnfocused = async () => false
+export const getHeartbeatBoundaryPending = async () => Boolean(state.heartbeatBoundaryPending)
+export const setHeartbeatBoundaryPending = async () => { state.heartbeatBoundaryPending = true }
+export const clearHeartbeatData = async () => {
+  await setHeartbeatBoundaryPending()
+  state.heartbeatData = undefined
+}
 export const getProfileName = async () => state.profile
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
+  state.heartbeatBoundaryPending = false
 }
 export const getBrowserName = async () => state.browserName
 export const getBrowserNameUserSelected = async () => state.browserNameUserSelected
@@ -68,6 +76,7 @@ export const hooks = { beforeSend: undefined }
 export const sendHeartbeat = async (client, bucketId, timestamp, data, pulsetime) => {
   if (hooks.beforeSend) await hooks.beforeSend({ timestamp, data })
   sent.push({ timestamp, data: structuredClone(data), pulsetime })
+  return true
 }
 `
 
@@ -198,6 +207,7 @@ beforeEach(() => {
         enabled: true,
         profile: undefined,
         heartbeatData: undefined,
+        heartbeatBoundaryPending: false,
     })
     browser.state.tabs = []
     browser.state.activeTabId = undefined

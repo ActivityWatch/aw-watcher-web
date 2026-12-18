@@ -102,6 +102,7 @@ test('waitForEnabled resolves at once when already enabled', async () => {
 
 async function installAndSendInitialHeartbeat(getInfo) {
     const state = {}
+    let hostnameLookups = 0
     const installListeners = []
     const browser = {
         runtime: {
@@ -131,7 +132,10 @@ async function installAndSendInitialHeartbeat(getInfo) {
         'aw-client': {
             AWClient: class {
                 baseURL = 'http://synthetic.invalid'
-                getInfo = getInfo
+                getInfo = () => {
+                    hostnameLookups++
+                    return getInfo()
+                }
             },
         },
         'p-retry': (fn) => fn(),
@@ -160,6 +164,8 @@ async function installAndSendInitialHeartbeat(getInfo) {
     })
     await Promise.all(installListeners.map((l) => l({ reason: 'install' })))
     for (let i = 0; i < 100 && bucketIds.length === 0; i++) await delay(5)
+    // Startup and onInstalled must share one lookup, including on failure.
+    assert.equal(hostnameLookups, 1)
     return bucketIds
 }
 

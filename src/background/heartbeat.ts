@@ -204,6 +204,10 @@ export const tabActivatedListener =
   (client: AWClient) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
     const now = new Date()
+    // Activation sends a fresh heartbeat with the tab's current title, so the
+    // next title-only change starts a new window instead of inheriting one
+    // opened while the tab was in the background.
+    lastTitleOnlyUpdate.delete(activeInfo.tabId)
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
       const [tab, tabCount] = await lookup
@@ -211,6 +215,36 @@ export const tabActivatedListener =
       await heartbeat(client, tab, tabCount, now)
     })
   }
+
+// A live-updating <title> (price tickers, timers, unread counters) changes every
+// second or two, and each change splits the event. Send at most one title-only
+// update per tab and URL per heartbeat interval; the heartbeat alarm still
+// records the current title (#304). URL and tab group changes are never throttled.
+// Keyed by tab, so a background tab with its own live title cannot reset the
+// active tab's window.
+type TitleThrottleEntry = { url?: string; at: number }
+
+const lastTitleOnlyUpdate = new Map<number, TitleThrottleEntry>()
+
+// Returns the window entry it opened, or undefined when the update is throttled.
+function throttleTitleOnlyUpdate(
+  tabId: number,
+  url: string | undefined,
+  now: Date,
+): TitleThrottleEntry | undefined {
+  const windowMs = config.heartbeat.intervalInSeconds * 1000
+  const last = lastTitleOnlyUpdate.get(tabId)
+  if (last && last.url === url && now.getTime() - last.at < windowMs) {
+    return undefined
+  }
+  // Drop expired entries so closed tabs do not accumulate.
+  for (const [id, entry] of lastTitleOnlyUpdate) {
+    if (now.getTime() - entry.at >= windowMs) lastTitleOnlyUpdate.delete(id)
+  }
+  const entry = { url, at: now.getTime() }
+  lastTitleOnlyUpdate.set(tabId, entry)
+  return entry
+}
 
 export const tabUpdatedListener =
   (client: AWClient) =>
@@ -228,10 +262,29 @@ export const tabUpdatedListener =
     }
 
     const now = new Date()
+    const titleOnly =
+      changeInfo.url === undefined && changeInfo.groupId === undefined
+    // The window only starts once a heartbeat is actually sent. A title-only
+    // update dropped for a background tab must not suppress the first change
+    // after the tab becomes active.
+    const throttleEntry = titleOnly
+      ? throttleTitleOnlyUpdate(tabId, tab.url, now)
+      : undefined
+    if (titleOnly && throttleEntry === undefined) return
+    // Navigation (including away and back to the same URL) and group changes
+    // start a new context whose first title update must not inherit the old window.
+    if (!titleOnly) lastTitleOnlyUpdate.delete(tabId)
+
     const tabSnapshot = snapshotTab(tab)
     await queueHeartbeat(async () => {
       const activeWindowTab = await getActiveWindowTab()
-      if (activeWindowTab?.id !== tabId) return
+      if (activeWindowTab?.id !== tabId) {
+        // Nothing was sent, so release the window this update opened.
+        if (throttleEntry && lastTitleOnlyUpdate.get(tabId) === throttleEntry) {
+          lastTitleOnlyUpdate.delete(tabId)
+        }
+        return
+      }
 
       const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update', tabSnapshot.url)

@@ -51,6 +51,7 @@ export const state = {
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
 export const getHeartbeatData = async () => state.heartbeatData
+export const clearHeartbeatData = async () => { state.heartbeatData = undefined }
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
 }
@@ -68,6 +69,7 @@ export const hooks = { beforeSend: undefined }
 export const sendHeartbeat = async (client, bucketId, timestamp, data, pulsetime) => {
   if (hooks.beforeSend) await hooks.beforeSend({ timestamp, data })
   sent.push({ timestamp, data: structuredClone(data), pulsetime })
+  return true
 }
 `
 
@@ -88,6 +90,8 @@ const MODULE_MAP = {
     '../storage': './stub-storage.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    './urlInTitle': './stub-url-in-title.mjs',
+    './heartbeatQueue': './heartbeatQueue.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     // punycode.js is CJS with no detectable named exports, so a namespace
     // import has no toUnicode under Node; re-export it like the bundler does.
@@ -127,12 +131,18 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            'stub-url-in-title.mjs': `export const originalTitle = async (_id, _url, title) => title`,
             'stub-punycode.mjs': `import p from '${pathToFileURL(require.resolve('punycode.js')).href}'\nexport const toUnicode = p.toUnicode\n`,
         }
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
-        for (const name of ['helpers', 'heartbeat', 'browserFork']) {
+        for (const name of [
+            'helpers',
+            'heartbeat',
+            'browserFork',
+            'heartbeatQueue',
+        ]) {
             const source = await readFile(
                 join(SRC_DIR, `${name}.ts`),
                 'utf8',

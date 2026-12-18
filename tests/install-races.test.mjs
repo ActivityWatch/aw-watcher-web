@@ -155,6 +155,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
             tabUpdatedListener() {},
         },
         './client': client,
+        './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,
     })

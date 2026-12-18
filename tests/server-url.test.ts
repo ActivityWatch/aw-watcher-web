@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  discoverServerBaseUrl,
   FALLBACK_PORTS,
   parseServerPort,
   resolveServerBaseUrl,
@@ -148,5 +149,36 @@ describe('resolveServerBaseUrl', () => {
       'http://127.0.0.1:5600',
     )
     assert.ok(Date.now() - started < 1000)
+  })
+
+  it('ignores a testing server on a fallback port', async () => {
+    const testingInfo = { hostname: 'h', version: 'v0.14.0', testing: true }
+    assert.deepEqual(
+      await discoverServerBaseUrl(
+        undefined,
+        false,
+        network({ 5611: testingInfo }),
+      ),
+      { url: 'http://127.0.0.1:5600', source: 'unresolved' },
+    )
+  })
+
+  it('reports discovery source for configured, default, discovered, and unresolved', async () => {
+    assert.deepEqual(
+      await discoverServerBaseUrl('5700', false, network({ 5611: info })),
+      { url: 'http://127.0.0.1:5700', source: 'configured' },
+    )
+    assert.deepEqual(
+      await discoverServerBaseUrl(undefined, false, network({ 5600: info })),
+      { url: 'http://127.0.0.1:5600', source: 'default' },
+    )
+    assert.deepEqual(
+      await discoverServerBaseUrl(undefined, false, network({ 15600: info })),
+      { url: 'http://127.0.0.1:15600', source: 'discovered' },
+    )
+    assert.deepEqual(
+      await discoverServerBaseUrl(undefined, false, network({})),
+      { url: 'http://127.0.0.1:5600', source: 'unresolved' },
+    )
   })
 })

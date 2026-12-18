@@ -110,7 +110,11 @@ async function installAndSendInitialHeartbeat(getInfo) {
             onMessage: noopEvent,
             getURL: (path) => path,
         },
-        storage: { managed: { async get() {} }, local: storageArea(state) },
+        storage: {
+            managed: { async get() {} },
+            local: storageArea(state),
+            onChanged: noopEvent,
+        },
         tabs: {
             async create() {},
             onActivated: noopEvent,
@@ -157,6 +161,12 @@ async function installAndSendInitialHeartbeat(getInfo) {
         },
         './client': client,
         './consent': loadSource('background/consent.ts', {}),
+        './media': {
+            createMediaCapture: () => ({
+                async sample() {},
+                async settingsChanged() {},
+            }),
+        },
         '../storage': storage,
     })
     await Promise.all(installListeners.map((l) => l({ reason: 'install' })))

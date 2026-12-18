@@ -43,7 +43,29 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-const clientReady = loadClientSettings(client)
+let serverResolved = false
+let discoveryInFlight: Promise<void> | null = null
+
+/**
+ * Resolve the server URL and load settings. If no server answered at startup
+ * (e.g. browser launched before aw-tauri), later events retry discovery until
+ * a server responds.
+ */
+function ensureClientReady(): Promise<void> {
+  if (serverResolved) return Promise.resolve()
+  if (discoveryInFlight) return discoveryInFlight
+  discoveryInFlight = loadClientSettings(client)
+    .then(async (result) => {
+      serverResolved = result.source !== 'unresolved'
+      await setBaseUrl(client.baseURL)
+    })
+    .finally(() => {
+      discoveryInFlight = null
+    })
+  return discoveryInFlight
+}
+
+const clientReady = ensureClientReady()
 // Start the consent check at module load, not inside onInstalled: startup and
 // browser events can run before that listener finishes (or even starts).
 const consentReady = (async () => {
@@ -94,21 +116,20 @@ browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await Promise.all([clientReady, consentReady])
+  await Promise.all([ensureClientReady(), consentReady])
   return heartbeatAlarmListener(client)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await Promise.all([clientReady, consentReady])
+  await Promise.all([ensureClientReady(), consentReady])
   return tabActivatedListener(client)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await Promise.all([clientReady, consentReady])
+  await Promise.all([ensureClientReady(), consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
 
 console.debug('Setting base url')
 Promise.all([clientReady, consentReady])
-  .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),
   )

@@ -3,7 +3,7 @@ import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { resolveServerBaseUrl } from './serverUrl'
+import { discoverServerBaseUrl, type ServerDiscoveryResult } from './serverUrl'
 import {
   getApiKey,
   getHostname,
@@ -20,15 +20,26 @@ export const loadApiKey = async (client: AWClient) => {
 }
 
 /** Apply stored settings (API key, server port) before the client is used. */
-export const loadClientSettings = async (client: AWClient) => {
+export const loadClientSettings = async (
+  client: AWClient,
+): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
-  client.baseURL = await resolveServerBaseUrl(
+  const result = await discoverServerBaseUrl(
     port,
     config.isDevelopment,
     (url, init) => fetch(url, init),
   )
+  client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
-  await loadApiKey(client)
+  // Never send a stored API key to an unauthenticated discovered fallback port:
+  // on a shared machine another user could listen on a fallback port and
+  // answer /api/0/info. Explicit ports and the default port keep the key.
+  if (result.source === 'discovered') {
+    client.token = undefined
+  } else {
+    await loadApiKey(client)
+  }
+  return result
 }
 
 // TODO: We might want to get the hostname somehow, maybe like this:

@@ -185,6 +185,38 @@ describe('audible set capture', () => {
     expect(client.heartbeat).not.toHaveBeenCalled()
   })
 
+  // The settings read is awaited at each transmission guard. An opt-out that
+  // lands while that read is in flight must win even if the read returns the
+  // stale enabled value (call 2: pre-bucket guard in sample; call 3: guard in send).
+  it.each([2, 3])(
+    'does not send when opt-out lands during settings read #%i',
+    async (heldCall) => {
+      const media = createMediaCapture(client as any)
+      let release!: () => void
+      let held = false
+      let calls = 0
+      mocks.get.mockImplementation(async () => {
+        const snapshot = { ...settings }
+        if (++calls === heldCall) {
+          held = true
+          await new Promise<void>((r) => {
+            release = r
+          })
+        }
+        return snapshot
+      })
+      const sample = media.sample()
+      await vi.waitFor(() => expect(held).toBe(true))
+      settings.trackBackgroundMedia = false
+      const control = media.settingsChanged()
+      release()
+      await Promise.all([sample, control])
+      expect(
+        client.heartbeat.mock.calls.filter(([, , e]) => e.data.tabs.length),
+      ).toEqual([])
+    },
+  )
+
   it('clears after a send already in flight, before control acknowledgement', async () => {
     const media = createMediaCapture(client as any)
     let resolve!: () => void

@@ -207,7 +207,13 @@ export const tabActivatedListener =
     // A tab closed right after activation is gone by the time we look it up
     // (#316): treat it as no tab, so the listener does not reject.
     const lookup = lookupTabAtEventTime(
-      getTab(activeInfo.tabId).catch(() => undefined),
+      getTab(activeInfo.tabId).catch((err) => {
+        console.debug(
+          'Tab lookup failed on activation, skipping heartbeat',
+          err,
+        )
+        return undefined
+      }),
     )
     await queueHeartbeat(async () => {
       const [tab, tabCount] = await lookup

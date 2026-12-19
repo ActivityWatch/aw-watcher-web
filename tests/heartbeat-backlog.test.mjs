@@ -368,7 +368,18 @@ test('activating a tab that closed immediately neither rejects nor sends', async
     browser.state.tabs = [a]
     browser.state.activeTabId = a.id
 
-    await heartbeat.tabActivatedListener(CLIENT)({ tabId: 999 })
+    const debug = mock.method(console, 'debug', () => {})
+    try {
+        await heartbeat.tabActivatedListener(CLIENT)({ tabId: 999 })
+        // The swallowed lookup error stays diagnosable in the worker console.
+        assert.ok(
+            debug.mock.calls.some((c) =>
+                String(c.arguments[1]).includes('No tab with id 999'),
+            ),
+        )
+    } finally {
+        debug.mock.restore()
+    }
     assert.equal(client.sent.length, 0)
 
     await heartbeat.tabActivatedListener(CLIENT)({ tabId: a.id })

@@ -348,6 +348,103 @@ test('backlogged audio changes count only for the tab active at the time', async
     )
 })
 
+test('a backlogged active-tab update is not dropped when user switches tabs before drain and keeps event-time tabCount', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+
+    const a = makeTab({ id: 1, url: 'https://a.test/1', title: 'A1' })
+    const b = makeTab({ id: 2, url: 'https://b.test/', title: 'B' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    const gate = deferred()
+    client.hooks.beforeSend = async () => {
+        client.hooks.beforeSend = undefined
+        await gate.promise
+    }
+
+    mock.timers.setTime(T0 + 60_000)
+    const alarm = heartbeat.heartbeatAlarmListener(CLIENT)({
+        name: 'heartbeat',
+    })
+    await tick() // stuck inside sendHeartbeat
+
+    // Active tab A updates while queue is backed up (tabCount === 2).
+    const T1 = T0 + 70_000
+    mock.timers.setTime(T1)
+    a.url = 'https://a.test/2'
+    a.title = 'A2'
+    const updated = heartbeat.tabUpdatedListener(CLIENT)(
+        a.id,
+        { url: a.url, title: a.title },
+        a,
+    )
+    await tick()
+
+    // Before the queue drains, user switches to Tab B and opens a third tab.
+    const c = makeTab({ id: 3, url: 'https://c.test/', title: 'C' })
+    browser.state.tabs = [a, b, c]
+    browser.state.activeTabId = b.id
+
+    gate.resolve()
+    await Promise.all([alarm, updated])
+
+    const atT1 = client.sent.filter((e) => e.timestamp.getTime() === T1)
+    assert.equal(atT1.length, 1)
+    assert.equal(atT1[0].data.url, 'https://a.test/2')
+    assert.equal(atT1[0].data.title, 'A2')
+    assert.equal(atT1[0].data.tabCount, 2)
+})
+
+test('a backlogged background-tab update is not falsely emitted when user switches to it before drain', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+
+    const a = makeTab({ id: 1, url: 'https://a.test/', title: 'A' })
+    const b = makeTab({ id: 2, url: 'https://b.test/1', title: 'B1' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    const gate = deferred()
+    client.hooks.beforeSend = async () => {
+        client.hooks.beforeSend = undefined
+        await gate.promise
+    }
+
+    mock.timers.setTime(T0 + 60_000)
+    const alarm = heartbeat.heartbeatAlarmListener(CLIENT)({
+        name: 'heartbeat',
+    })
+    await tick() // stuck inside sendHeartbeat
+
+    // Background tab B updates while Tab A is active.
+    const T1 = T0 + 70_000
+    mock.timers.setTime(T1)
+    b.url = 'https://b.test/bg'
+    b.title = 'B bg'
+    const updated = heartbeat.tabUpdatedListener(CLIENT)(
+        b.id,
+        { url: b.url, title: b.title },
+        b,
+    )
+    await tick()
+
+    // User switches to Tab B before the queue drains.
+    browser.state.activeTabId = b.id
+
+    gate.resolve()
+    await Promise.all([alarm, updated])
+
+    const atT1 = client.sent.filter((e) => e.timestamp.getTime() === T1)
+    assert.equal(atT1.length, 0)
+    assert.equal(
+        client.sent.some((e) => e.data.url === 'https://b.test/bg'),
+        false,
+    )
+})
+
 for (const kind of ['alarm', 'activation', 'update']) {
     test(`a ${kind} event fired while paused is dropped after tracking resumes`, async () => {
         const T0 = Date.parse('2026-01-01T00:00:00Z')

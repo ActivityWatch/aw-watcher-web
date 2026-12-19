@@ -242,15 +242,19 @@ export const tabUpdatedListener =
 
     const now = new Date()
     const tabSnapshot = snapshotTab(tab)
-    // Resolve foreground eligibility at event time, even if a send holds the queue.
-    const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
-    // A paused event can be dropped without ever awaiting this lookup.
-    activeTabId.catch(() => undefined)
+    // Resolve foreground eligibility and tab count at event time, even if a
+    // send holds the queue.
+    const lookup = Promise.all([
+      getActiveWindowTab().then((activeWindowTab) => activeWindowTab?.id),
+      getTabs().then((tabs) => tabs.length),
+    ])
+    // Awaited inside the queued task; avoid an unhandled rejection until then.
+    lookup.catch(() => undefined)
     await queueHeartbeat(async () => {
-      if ((await activeTabId) !== tabId) return
+      const [activeWindowTabId, tabCount] = await lookup
+      if (activeWindowTabId !== tabId) return
 
-      const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update', tabSnapshot.url)
-      await heartbeat(client, tabSnapshot, tabs.length, now)
+      await heartbeat(client, tabSnapshot, tabCount, now)
     })
   }

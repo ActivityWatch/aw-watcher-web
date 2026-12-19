@@ -62,6 +62,7 @@ export const sent = []
 export const getBucketId = async () => 'bucket'
 export const sendHeartbeat = async (client, bucketId, timestamp, data, pulsetime) => {
   sent.push({ timestamp, data: structuredClone(data), pulsetime })
+  return true
 }
 `
 

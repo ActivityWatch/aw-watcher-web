@@ -64,10 +64,11 @@ export const setBrowserName = async (name) => {
 const STUB_CLIENT = `
 export const sent = []
 export const getBucketId = async () => 'bucket'
-export const hooks = { beforeSend: undefined }
+export const hooks = { beforeSend: undefined, fail: false }
 export const sendHeartbeat = async (client, bucketId, timestamp, data, pulsetime) => {
   if (hooks.beforeSend) await hooks.beforeSend({ timestamp, data })
   sent.push({ timestamp, data: structuredClone(data), pulsetime })
+  return !hooks.fail
 }
 `
 
@@ -194,6 +195,7 @@ beforeEach(() => {
     mock.method(console, 'error', () => {})
     client.sent.length = 0
     client.hooks.beforeSend = undefined
+    client.hooks.fail = false
     Object.assign(storage.state, {
         enabled: true,
         profile: undefined,
@@ -358,3 +360,48 @@ for (const kind of ['alarm', 'activation', 'update']) {
         )
     })
 }
+
+// ActivityWatch/aw-watcher-web#315: when the closing send for the previous tab
+// fails, the server is down, so skip the second send (another full retry cycle
+// while holding the queue) but still store the new tab.
+test('a failed closing send skips the second send and still stores the new tab', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+
+    const a = makeTab({ id: 1, url: 'https://a.test/', title: 'A' })
+    const b = makeTab({ id: 2, url: 'https://b.test/', title: 'B' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    await heartbeat.sendInitialHeartbeat(CLIENT) // A, server healthy
+    client.sent.length = 0
+
+    client.hooks.fail = true
+    mock.timers.setTime(T0 + 10_000)
+    browser.state.activeTabId = b.id
+    await heartbeat.tabActivatedListener(CLIENT)({ tabId: b.id })
+
+    assert.equal(client.sent.length, 1, 'only the closing send for A runs')
+    assert.equal(client.sent[0].data.url, 'https://a.test/')
+    assert.equal(storage.state.heartbeatData.url, 'https://b.test/')
+})
+
+test('a successful closing send still sends the new tab', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+
+    const a = makeTab({ id: 1, url: 'https://a.test/', title: 'A' })
+    const b = makeTab({ id: 2, url: 'https://b.test/', title: 'B' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    client.sent.length = 0
+
+    mock.timers.setTime(T0 + 10_000)
+    browser.state.activeTabId = b.id
+    await heartbeat.tabActivatedListener(CLIENT)({ tabId: b.id })
+
+    assert.deepEqual(
+        client.sent.map((e) => e.data.url),
+        ['https://a.test/', 'https://b.test/'],
+    )
+})

@@ -72,7 +72,7 @@ export async function sendHeartbeat(
   timestamp: Date,
   data: IEvent['data'],
   pulsetime: number,
-) {
+): Promise<boolean> {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
   return retry(
@@ -98,8 +98,9 @@ export async function sendHeartbeat(
         )
       }
       setSyncStatus(true)
+      return true
     })
-    .catch((err) => {
+    .catch(async (err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that
       // too. Only an already-announced outage (`false`) stays silent.
       if (syncStatus.success !== false) {
@@ -109,7 +110,8 @@ export async function sendHeartbeat(
         )
       }
       setSyncStatus(false)
-      return logHttpError(err)
+      await logHttpError(err)
+      return false
     })
 }
 

@@ -110,13 +110,21 @@ async function heartbeat(
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,
     )
-    await sendHeartbeat(
+    const closed = await sendHeartbeat(
       client,
       await getBucketId(),
       new Date(now.getTime() - 1),
       previousData,
       config.heartbeat.intervalInSeconds + 20,
     )
+    // The server is unreachable: a second send would only run another full
+    // retry cycle while holding the queue. Still store `data`, so the first
+    // heartbeat after recovery does not close the old tab with a stray event
+    // (ActivityWatch/aw-watcher-web#315).
+    if (!closed) {
+      await setHeartbeatData(data)
+      return
+    }
   }
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
   await sendHeartbeat(

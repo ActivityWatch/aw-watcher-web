@@ -354,7 +354,24 @@ test('a tab update that changes only the group triggers a heartbeat', async () =
     assert.equal(client.sent.length, 3)
 })
 
-test('tab updates without url, title or group changes are ignored', async () => {
+test('starting and stopping audio on the active tab sends both transitions', async () => {
+    const tab = useTab(makeTab())
+    const onUpdated = heartbeat.tabUpdatedListener(CLIENT)
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    tab.audible = true
+    await onUpdated(tab.id, { audible: true }, tab)
+    tab.audible = false
+    await onUpdated(tab.id, { audible: false }, tab)
+
+    // Each transition closes the previous heartbeat before sending the new state.
+    assert.deepEqual(
+        sentData().map((data) => data.audible),
+        [false, false, true, true, false],
+    )
+})
+
+test('tab updates that only change the loading status are ignored', async () => {
     const tab = useTab(makeTab({ groupId: 7 }))
     await heartbeat.sendInitialHeartbeat(CLIENT)
 

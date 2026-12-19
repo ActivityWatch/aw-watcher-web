@@ -304,6 +304,49 @@ test('a backlogged tab activation carries the tab as it was when activated', asy
     assert.equal(atT1[0].data.title, 'B')
 })
 
+test('backlogged audio changes count only for the tab active at the time', async () => {
+    mock.timers.enable({ apis: ['Date'], now: 1000 })
+    // Both tabs are selected in their own windows. Only A's window is current.
+    const a = makeTab({ id: 1, title: 'A', active: true, windowId: 1 })
+    const b = makeTab({ id: 2, title: 'B', active: true, windowId: 2 })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+
+    const gate = deferred()
+    client.hooks.beforeSend = () => gate.promise
+    const initial = heartbeat.sendInitialHeartbeat(CLIENT)
+    await tick()
+
+    const onUpdated = heartbeat.tabUpdatedListener(CLIENT)
+    mock.timers.setTime(2000)
+    b.audible = true
+    const background = onUpdated(b.id, { audible: true }, b)
+    mock.timers.setTime(3000)
+    a.audible = true
+    const foreground = onUpdated(a.id, { audible: true }, a)
+
+    mock.timers.setTime(4000)
+    browser.state.activeTabId = b.id
+    const activation = heartbeat.tabActivatedListener(CLIENT)({ tabId: b.id })
+    gate.resolve()
+    await Promise.all([initial, background, foreground, activation])
+
+    assert.deepEqual(
+        client.sent.map(({ timestamp, data }) => [
+            timestamp.getTime(),
+            data.title,
+            data.audible,
+        ]),
+        [
+            [1000, 'A', false],
+            [2999, 'A', false],
+            [3000, 'A', true],
+            [3999, 'A', true],
+            [4000, 'B', true],
+        ],
+    )
+})
+
 for (const kind of ['alarm', 'activation', 'update']) {
     test(`a ${kind} event fired while paused is dropped after tracking resumes`, async () => {
         const T0 = Date.parse('2026-01-01T00:00:00Z')

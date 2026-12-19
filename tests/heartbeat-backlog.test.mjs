@@ -358,3 +358,20 @@ for (const kind of ['alarm', 'activation', 'update']) {
         )
     })
 }
+
+// ActivityWatch/aw-watcher-web#316: a tab closed right after activation makes
+// browser.tabs.get reject ("No tab with id"). The listener must not reject
+// (an unhandled rejection in the service worker), must not send a heartbeat
+// for the vanished tab, and must leave later heartbeats working.
+test('activating a tab that closed immediately neither rejects nor sends', async () => {
+    const a = makeTab({ id: 1 })
+    browser.state.tabs = [a]
+    browser.state.activeTabId = a.id
+
+    await heartbeat.tabActivatedListener(CLIENT)({ tabId: 999 })
+    assert.equal(client.sent.length, 0)
+
+    await heartbeat.tabActivatedListener(CLIENT)({ tabId: a.id })
+    assert.equal(client.sent.length, 1)
+    assert.equal(client.sent[0].data.url, a.url)
+})

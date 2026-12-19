@@ -204,10 +204,15 @@ export const tabActivatedListener =
   (client: AWClient) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
     const now = new Date()
-    const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
+    // A tab closed right after activation is gone by the time we look it up
+    // (#316): treat it as no tab, so the listener does not reject.
+    const lookup = lookupTabAtEventTime(
+      getTab(activeInfo.tabId).catch(() => undefined),
+    )
     await queueHeartbeat(async () => {
       const [tab, tabCount] = await lookup
-      console.debug('Sending heartbeat for tab activation', tab?.url)
+      if (!tab) return
+      console.debug('Sending heartbeat for tab activation', tab.url)
       await heartbeat(client, tab, tabCount, now)
     })
   }

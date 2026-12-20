@@ -39,8 +39,15 @@ export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })
 export const setSyncStatus = (success) => {
   state.syncWrites.push(success)
-  state.syncStatus = { success, date: new Date().toISOString() }
-  return Promise.resolve()
+  const apply = () => {
+    state.syncStatus = { success, date: new Date().toISOString() }
+  }
+  if (!state.deferWrites) {
+    apply()
+    return Promise.resolve()
+  }
+  // Like browser.storage.local.set: the write lands after the call returns.
+  return new Promise((resolve) => setTimeout(() => (apply(), resolve()), 0))
 }
 export const getBrowserName = async () => state.browserName
 export const getBrowserNameUserSelected = async () => state.browserNameUserSelected
@@ -176,6 +183,7 @@ beforeEach(() => {
     mock.method(console, 'warn', () => {})
     mock.method(console, 'error', () => {})
     storage.state.syncWrites = []
+    storage.state.deferWrites = false
     created = []
     delete browser.notifications
 })
@@ -255,4 +263,32 @@ test('fresh install: first successful send is silent', async () => {
     storage.state.syncStatus = { success: undefined }
     await send(okClient())
     assert.deepEqual(created, [])
+})
+
+// ActivityWatch/aw-watcher-web#313: heartbeat() sends two heartbeats back to
+// back on every tab switch. The second must read the status the first wrote,
+// even though storage.local.set resolves asynchronously.
+
+test('back-to-back sends after reconnect announce the recovery once', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: false }
+    storage.state.deferWrites = true
+    await send(okClient())
+    await send(okClient())
+    assert.deepEqual(
+        created.map(({ title }) => title),
+        ['Now connected again'],
+    )
+})
+
+test('back-to-back failed sends announce the outage once', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: true }
+    storage.state.deferWrites = true
+    await send(failingClient())
+    await send(failingClient())
+    assert.deepEqual(
+        created.map(({ title }) => title),
+        ['Unable to send event to server'],
+    )
 })

@@ -97,9 +97,11 @@ export async function sendHeartbeat(
           'Connection to ActivityWatch server established again',
         )
       }
-      setSyncStatus(true)
+      // Awaited: heartbeat() sends twice back to back, and the second send
+      // must read this status, not the stale one (#313).
+      return setSyncStatus(true)
     })
-    .catch((err) => {
+    .catch(async (err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that
       // too. Only an already-announced outage (`false`) stays silent.
       if (syncStatus.success !== false) {
@@ -108,7 +110,7 @@ export async function sendHeartbeat(
           'Please ensure that ActivityWatch is running',
         )
       }
-      setSyncStatus(false)
+      await setSyncStatus(false)
       return logHttpError(err)
     })
 }

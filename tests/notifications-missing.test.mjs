@@ -305,3 +305,16 @@ test('delivered heartbeat with a failing status write does not announce an outag
     assert.deepEqual(created, [])
     assert.deepEqual(storage.state.syncWrites, [true])
 })
+
+test('failed heartbeat with a failing status write still logs the server error and resolves', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: true }
+    storage.state.failWrites = true
+    await assert.doesNotReject(send(failingClient()))
+    assert.deepEqual(
+        created.map(({ title }) => title),
+        ['Unable to send event to server'],
+    )
+    const logged = console.error.mock.calls.map((c) => c.arguments[0])
+    assert.ok(logged.includes('Unexpected error'), String(logged))
+})

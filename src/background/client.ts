@@ -114,7 +114,10 @@ export async function sendHeartbeat(
           'Please ensure that ActivityWatch is running',
         )
       }
-      await setSyncStatus(false)
+      // A failed write must not skip logging the original error.
+      await setSyncStatus(false).catch((e) =>
+        console.error('Failed to store sync status:', e),
+      )
       return logHttpError(err)
     })
 }

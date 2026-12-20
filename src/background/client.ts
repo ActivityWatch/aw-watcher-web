@@ -98,8 +98,12 @@ export async function sendHeartbeat(
         )
       }
       // Awaited: heartbeat() sends twice back to back, and the second send
-      // must read this status, not the stale one (#313).
-      return setSyncStatus(true)
+      // must read this status, not the stale one (#313). A failed write must
+      // not reach the .catch below, which reports server outages: the event
+      // was delivered.
+      return setSyncStatus(true).catch((err) =>
+        console.error('Failed to store sync status:', err),
+      )
     })
     .catch(async (err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that

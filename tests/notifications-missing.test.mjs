@@ -39,6 +39,7 @@ export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })
 export const setSyncStatus = (success) => {
   state.syncWrites.push(success)
+  if (state.failWrites) return Promise.reject(new Error('QuotaExceededError'))
   const apply = () => {
     state.syncStatus = { success, date: new Date().toISOString() }
   }
@@ -184,6 +185,7 @@ beforeEach(() => {
     mock.method(console, 'error', () => {})
     storage.state.syncWrites = []
     storage.state.deferWrites = false
+    storage.state.failWrites = false
     created = []
     delete browser.notifications
 })
@@ -291,4 +293,15 @@ test('back-to-back failed sends announce the outage once', async () => {
         created.map(({ title }) => title),
         ['Unable to send event to server'],
     )
+})
+
+// A storage write error after a delivered heartbeat is not a server outage.
+
+test('delivered heartbeat with a failing status write does not announce an outage', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: true }
+    storage.state.failWrites = true
+    await assert.doesNotReject(send(okClient()))
+    assert.deepEqual(created, [])
+    assert.deepEqual(storage.state.syncWrites, [true])
 })

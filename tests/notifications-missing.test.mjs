@@ -310,11 +310,22 @@ test('failed heartbeat with a failing status write still logs the server error a
     browser.notifications = { create: (opts) => created.push(opts) }
     storage.state.syncStatus = { success: true }
     storage.state.failWrites = true
-    await assert.doesNotReject(send(failingClient()))
+    const serverError = new Error('server unreachable')
+    // ensureBucket succeeds, so only the final failure handler logs serverError.
+    const client_ = {
+        heartbeat: async () => {
+            throw serverError
+        },
+        ensureBucket: async () => {},
+    }
+    await assert.doesNotReject(send(client_))
     assert.deepEqual(
         created.map(({ title }) => title),
         ['Unable to send event to server'],
     )
-    const logged = console.error.mock.calls.map((c) => c.arguments[0])
-    assert.ok(logged.includes('Unexpected error'), String(logged))
+    const logged = console.error.mock.calls.map((c) => c.arguments)
+    assert.ok(
+        logged.some((a) => a[0] === 'Unexpected error' && a[1] === serverError),
+        'the server error is logged after the status write fails',
+    )
 })

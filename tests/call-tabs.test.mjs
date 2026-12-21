@@ -150,7 +150,6 @@ const fixture = await loadFixture()
 const { heartbeat, helpers, browser, storage, client } = fixture
 after(() => fixture.cleanup())
 
-
 const CLIENT = {}
 const ALARM = { name: 'heartbeat' }
 
@@ -166,7 +165,11 @@ function makeTab(overrides = {}) {
     }
 }
 
-const JIRA = makeTab({ id: 1, url: 'https://x.atlassian.net/browse/A-1', title: 'Jira' })
+const JIRA = makeTab({
+    id: 1,
+    url: 'https://x.atlassian.net/browse/A-1',
+    title: 'Jira',
+})
 const MEET = makeTab({
     id: 2,
     url: 'https://meet.google.com/abc-defg-hij',
@@ -218,12 +221,43 @@ test('a call tab is recorded while open behind another window, without sound', a
 test('only a call room is a call tab, not the Meet home nor another site', async () => {
     browser.state.tabs = [
         { ...JIRA },
-        makeTab({ id: 3, url: 'https://meet.google.com/landing', title: 'Meet' }),
+        makeTab({
+            id: 3,
+            url: 'https://meet.google.com/landing',
+            title: 'Meet',
+        }),
         makeTab({ id: 4, url: 'https://meet.google.com/', title: 'Meet' }),
-        makeTab({ id: 5, url: 'https://example.com/meet.google.com/abc-defg-hij', title: 'x' }),
-        makeTab({ id: 6, url: 'https://meet.google.com/abc-defg-hij?authuser=0', title: 'Meet - A' }),
-        makeTab({ id: 7, url: 'https://us02web.zoom.us/wc/123/join', title: 'Zoom' }),
+        makeTab({
+            id: 5,
+            url: 'https://example.com/meet.google.com/abc-defg-hij',
+            title: 'x',
+        }),
+        makeTab({
+            id: 6,
+            url: 'https://meet.google.com/abc-defg-hij?authuser=0',
+            title: 'Meet - A',
+        }),
+        makeTab({
+            id: 7,
+            url: 'https://us02web.zoom.us/wc/123/join',
+            title: 'Zoom',
+        }),
         makeTab({ id: 8, url: 'https://zoom.us/wc/join/1', title: 'Zoom 2' }),
+        makeTab({
+            id: 9,
+            url: 'https://notzoom.us/wc/x',
+            title: 'Look-alike host',
+        }),
+        makeTab({
+            id: 10,
+            url: 'https://evil.example/?r=zoom.us/wc/x',
+            title: 'Zoom in the query',
+        }),
+        makeTab({
+            id: 11,
+            url: 'https://zoom.us/meeting/123',
+            title: 'Zoom, not the web client',
+        }),
     ]
 
     await heartbeat.heartbeatAlarmListener(CLIENT)(ALARM)
@@ -237,17 +271,61 @@ test('only a call room is a call tab, not the Meet home nor another site', async
 test('a Teams meeting is a call tab, its chat and calendar are not', async () => {
     browser.state.tabs = [
         { ...JIRA },
-        makeTab({ id: 3, url: 'https://teams.microsoft.com/v2/', title: 'Chat | Microsoft Teams' }),
-        makeTab({ id: 4, url: 'https://teams.microsoft.com/v2/#/calendar', title: 'Calendar' }),
-        makeTab({ id: 5, url: 'https://teams.microsoft.com/v2/#/conversations/19:abc@thread.v2', title: 'Chat 2' }),
-        makeTab({ id: 6, url: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x', title: 'Join' }),
-        makeTab({ id: 7, url: 'https://teams.microsoft.com/meet/123456789?p=abc', title: 'Short link' }),
-        makeTab({ id: 8, url: 'https://teams.microsoft.com/v2/?meetingjoin=true#/meet/123456789', title: 'Web app' }),
-        makeTab({ id: 9, url: 'https://teams.live.com/meet/987654321?p=abc', title: 'Personal' }),
-        makeTab({ id: 10, url: 'https://teams.cloud.microsoft/v2/?meetingjoin=true', title: 'New domain' }),
-        makeTab({ id: 11, url: 'https://teams.microsoft.com/_#/pre-join-calling/19:meeting_abc', title: 'Pre-join' }),
-        makeTab({ id: 12, url: 'https://example.com/?u=https://teams.microsoft.com/meet/1', title: 'Other site' }),
-        makeTab({ id: 13, url: 'https://teams.microsoft.com.evil.example/meet/1', title: 'Lookalike' }),
+        makeTab({
+            id: 3,
+            url: 'https://teams.microsoft.com/v2/',
+            title: 'Chat | Microsoft Teams',
+        }),
+        makeTab({
+            id: 4,
+            url: 'https://teams.microsoft.com/v2/#/calendar',
+            title: 'Calendar',
+        }),
+        makeTab({
+            id: 5,
+            url: 'https://teams.microsoft.com/v2/#/conversations/19:abc@thread.v2',
+            title: 'Chat 2',
+        }),
+        makeTab({
+            id: 6,
+            url: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x',
+            title: 'Join',
+        }),
+        makeTab({
+            id: 7,
+            url: 'https://teams.microsoft.com/meet/123456789?p=abc',
+            title: 'Short link',
+        }),
+        makeTab({
+            id: 8,
+            url: 'https://teams.microsoft.com/v2/?meetingjoin=true#/meet/123456789',
+            title: 'Web app',
+        }),
+        makeTab({
+            id: 9,
+            url: 'https://teams.live.com/meet/987654321?p=abc',
+            title: 'Personal',
+        }),
+        makeTab({
+            id: 10,
+            url: 'https://teams.cloud.microsoft/v2/?meetingjoin=true',
+            title: 'New domain',
+        }),
+        makeTab({
+            id: 11,
+            url: 'https://teams.microsoft.com/_#/pre-join-calling/19:meeting_abc',
+            title: 'Pre-join',
+        }),
+        makeTab({
+            id: 12,
+            url: 'https://example.com/?u=https://teams.microsoft.com/meet/1',
+            title: 'Other site',
+        }),
+        makeTab({
+            id: 13,
+            url: 'https://teams.microsoft.com.evil.example/meet/1',
+            title: 'Lookalike',
+        }),
     ]
 
     await heartbeat.heartbeatAlarmListener(CLIENT)(ALARM)

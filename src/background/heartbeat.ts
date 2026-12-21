@@ -136,33 +136,68 @@ async function heartbeat(
 // a call, so a tab left open after the call counts until it is closed.
 export const CALL_BUCKET_TYPE = 'web.tab.call'
 
-// Google Meet room (abc-defg-hij), not the home or landing pages; the Zoom web
-// client.
-const CALL_URL =
-  /^https:\/\/(meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[/?#]|$)|[^/]*\.?zoom\.us\/wc\/)/
+// A host is this domain or one of its subdomains, never a look-alike such as
+// notzoom.us: the hostname equals it, or ends with a dot and it.
+const isHost = (hostname: string, domain: string): boolean =>
+  hostname === domain || hostname.endsWith('.' + domain)
+
+// Google Meet room (abc-defg-hij), not the home or landing pages.
+const MEET_ROOM = /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/
+
+const isMeetUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+): boolean =>
+  protocol === 'https:' &&
+  hostname === 'meet.google.com' &&
+  MEET_ROOM.test(pathname)
+
+// Zoom web client: the /wc/ pages of zoom.us or one of its subdomains
+// (us02web.zoom.us, …), parsed so that notzoom.us or a zoom.us in the query
+// string is not taken for a call.
+const isZoomUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+): boolean =>
+  protocol === 'https:' &&
+  isHost(hostname, 'zoom.us') &&
+  pathname.startsWith('/wc/')
 
 // Microsoft Teams: only the meeting pages, not the chat or calendar views of
 // the same web app. A meeting is told by its join link (/l/meetup-join/,
 // /meet/), the join flag of the web app (?meetingjoin=true) or its pre-join
 // screen. A call started from a chat has none of these, so it is not seen.
-const TEAMS_HOST = /^(?:teams\.microsoft\.com|teams\.cloud\.microsoft|teams\.live\.com)$/
-const TEAMS_MEETING = /(?:^|[/?#&])(?:l\/meetup-join\/|meet\/|meetingjoin=true|pre-join-calling)/
+const TEAMS_HOST =
+  /^(?:teams\.microsoft\.com|teams\.cloud\.microsoft|teams\.live\.com)$/
+const TEAMS_MEETING =
+  /(?:^|[/?#&])(?:l\/meetup-join\/|meet\/|meetingjoin=true|pre-join-calling)/
 
-const isTeamsMeetingUrl = (url: string): boolean => {
+const isTeamsMeetingUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+  search: string,
+  hash: string,
+): boolean =>
+  protocol === 'https:' &&
+  TEAMS_HOST.test(hostname) &&
+  TEAMS_MEETING.test(pathname.slice(1) + search + hash)
+
+export const isCallUrl = (url?: string): boolean => {
+  if (!url) return false
   try {
     const { protocol, hostname, pathname, search, hash } = new URL(url)
     return (
-      protocol === 'https:' &&
-      TEAMS_HOST.test(hostname) &&
-      TEAMS_MEETING.test(pathname.slice(1) + search + hash)
+      isMeetUrl(protocol, hostname, pathname) ||
+      isZoomUrl(protocol, hostname, pathname) ||
+      isTeamsMeetingUrl(protocol, hostname, pathname, search, hash)
     )
   } catch {
     return false
   }
 }
-
-export const isCallUrl = (url?: string): boolean =>
-  !!url && (CALL_URL.test(url) || isTeamsMeetingUrl(url))
 
 // A failure here must never cost the active-tab heartbeat that follows it.
 async function sendCallHeartbeats(client: AWClient, now: Date) {

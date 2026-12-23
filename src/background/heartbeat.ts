@@ -207,7 +207,7 @@ export const tabActivatedListener =
     // Activation sends a fresh heartbeat with the tab's current title, so the
     // next title-only change starts a new window instead of inheriting one
     // opened while the tab was in the background.
-    lastTitleOnlyUpdate.delete(activeInfo.tabId)
+    startTitleContext(activeInfo.tabId, now)
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
       const [tab, tabCount] = await lookup
@@ -226,6 +226,28 @@ type TitleThrottleEntry = { url?: string; at: number }
 
 const lastTitleOnlyUpdate = new Map<number, TitleThrottleEntry>()
 
+// Many pages set their title in stages while they load ("YouTube", then the
+// video's name). Titles in the first seconds after a navigation or activation
+// are all sent, so that a visit shorter than the interval keeps its real title.
+// A ticking title costs a few more events per page load, not per hour.
+const TITLE_SETTLE_MS = 5000
+
+const titleContextStart = new Map<number, number>()
+
+function startTitleContext(tabId: number, now: Date) {
+  lastTitleOnlyUpdate.delete(tabId)
+  // Drop expired entries so closed tabs do not accumulate.
+  for (const [id, start] of titleContextStart) {
+    if (now.getTime() - start >= TITLE_SETTLE_MS) titleContextStart.delete(id)
+  }
+  titleContextStart.set(tabId, now.getTime())
+}
+
+function isTitleSettling(tabId: number, now: Date): boolean {
+  const start = titleContextStart.get(tabId)
+  return start !== undefined && now.getTime() - start < TITLE_SETTLE_MS
+}
+
 // Returns the window entry it opened, or undefined when the update is throttled.
 function throttleTitleOnlyUpdate(
   tabId: number,
@@ -234,7 +256,12 @@ function throttleTitleOnlyUpdate(
 ): TitleThrottleEntry | undefined {
   const windowMs = config.heartbeat.intervalInSeconds * 1000
   const last = lastTitleOnlyUpdate.get(tabId)
-  if (last && last.url === url && now.getTime() - last.at < windowMs) {
+  if (
+    last &&
+    last.url === url &&
+    now.getTime() - last.at < windowMs &&
+    !isTitleSettling(tabId, now)
+  ) {
     return undefined
   }
   // Drop expired entries so closed tabs do not accumulate.
@@ -273,7 +300,7 @@ export const tabUpdatedListener =
     if (titleOnly && throttleEntry === undefined) return
     // Navigation (including away and back to the same URL) and group changes
     // start a new context whose first title update must not inherit the old window.
-    if (!titleOnly) lastTitleOnlyUpdate.delete(tabId)
+    if (!titleOnly) startTitleContext(tabId, now)
 
     const tabSnapshot = snapshotTab(tab)
     await queueHeartbeat(async () => {

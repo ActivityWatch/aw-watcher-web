@@ -37,8 +37,11 @@ describe('connectionHint', () => {
     assert.equal(connectionHint(URL, true, undefined, true), undefined)
   })
 
-  it('falls back to the default address before the base URL is stored', () => {
-    assert.match(connectionHint(undefined, false, 0)!, /127\.0\.0\.1:5600/)
+  it('names no address before the base URL is stored', () => {
+    assert.equal(
+      connectionHint(undefined, false, 0),
+      "Can't reach ActivityWatch. Is ActivityWatch running on this computer?",
+    )
   })
 
   it('explains a CORS rejection instead of calling the server down', () => {

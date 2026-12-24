@@ -44,3 +44,12 @@ label {
   display: inline-block;
   vertical-align: top;
 }
+
+#shared-bucket-warning {
+  margin: 0.5em;
+  padding: 0.5em;
+  color: #333333;
+  background-color: #fff3cd;
+  border: 1px solid #e0a800;
+  border-radius: 0.2em;
+}

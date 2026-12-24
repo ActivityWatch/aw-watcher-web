@@ -3,6 +3,7 @@ import { getActiveWindowTab, getTab, getTabGroup, getTabs } from './helpers'
 import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import { getBucketId, sendHeartbeat } from './client'
+import { detectSharedBucket } from './sharedBucket'
 import {
   getEnabled,
   getHeartbeatData,
@@ -195,6 +196,9 @@ export const heartbeatAlarmListener =
     await queueHeartbeat(async () => {
       const [activeWindowTab, tabCount] = await lookup
       if (!activeWindowTab) return
+      await detectSharedBucket(client, await getBucketId(), now).catch((err) =>
+        console.debug('Could not check for a second writer', err),
+      )
       console.debug('Sending heartbeat for alarm', activeWindowTab.url)
       await heartbeat(client, activeWindowTab, tabCount, now)
     })

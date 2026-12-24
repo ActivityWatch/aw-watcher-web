@@ -11,6 +11,8 @@ import {
   getBrowserName,
   getHostname,
   getProfileName,
+  getSharedBucket,
+  isSharedBucketActive,
 } from '../storage'
 import { openSettingsPage } from './settings'
 
@@ -65,6 +67,13 @@ async function renderStatus() {
   // Last sync
   setSyncDate(syncStatus.date)
   watchSyncDate(setSyncDate)
+
+  // Another profile writes to the same bucket
+  const sharedBucketWarning = document.getElementById('shared-bucket-warning')
+  if (!sharedBucketWarning) throw Error('Shared bucket warning is not defined')
+  sharedBucketWarning.hidden = !(
+    enabled && isSharedBucketActive(await getSharedBucket(), new Date())
+  )
 
   // Testing
   if (config.isDevelopment) {

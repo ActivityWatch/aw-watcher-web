@@ -150,3 +150,32 @@ export const setProfileName = (profileName: ProfileName) => {
   if (trimmed === '') return browser.storage.local.remove('profileName')
   return browser.storage.local.set({ profileName: trimmed })
 }
+
+// Signs that another browser profile writes to the same bucket.
+type SharedBucket = { count: number; lastSeen: string; notified: boolean }
+const SHARED_BUCKET_MEMORY = 10 * 60 * 1000
+const isRecent = (state: SharedBucket, now: Date) =>
+  now.getTime() - new Date(state.lastSeen).getTime() < SHARED_BUCKET_MEMORY
+
+// One sighting can be a profile that is just closing, so wait for the third.
+export const isSharedBucketActive = (
+  state: SharedBucket | undefined,
+  now: Date,
+) => state !== undefined && state.count >= 3 && isRecent(state, now)
+
+export const getSharedBucket = (): Promise<SharedBucket | undefined> =>
+  browser.storage.local
+    .get('sharedBucket')
+    .then((data: StorageData) => data.sharedBucket as SharedBucket | undefined)
+export const addSharedBucketSighting = async (
+  now: Date,
+): Promise<{ firstWarning: boolean }> => {
+  const before = await getSharedBucket()
+  const count = before && isRecent(before, now) ? before.count + 1 : 1
+  const state = { count, lastSeen: now.toISOString(), notified: false }
+  // Warn once per install; the popup keeps showing it while it lasts.
+  const active = isSharedBucketActive(state, now)
+  state.notified = Boolean(before?.notified) || active
+  await browser.storage.local.set({ sharedBucket: state })
+  return { firstWarning: active && !before?.notified }
+}

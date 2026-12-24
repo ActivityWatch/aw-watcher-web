@@ -47,11 +47,16 @@ export function createSettingsOpener(
   return async () => {
     if (opening) return
     opening = true
-    if (!resolved) {
-      platformOs = await getPlatformOs()
-      resolved = true
+    try {
+      if (!resolved) {
+        platformOs = await getPlatformOs()
+        resolved = true
+      }
+      await openSettingsPage(settingsApiForPlatform(platformOs, api))
+    } finally {
+      // Cleared so a failed open can be retried; a success closes the popup.
+      opening = false
     }
-    await openSettingsPage(settingsApiForPlatform(platformOs, api))
   }
 }
 

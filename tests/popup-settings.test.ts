@@ -141,13 +141,16 @@ describe('createSettingsOpener', () => {
   it('resolves the platform once and reuses it on a later click', async () => {
     const tabs: unknown[] = []
     let lookups = 0
+    let optionsPageCalls = 0
     const openSettings = createSettingsOpener(
       async () => {
         lookups += 1
         return 'linux'
       },
       {
-        openOptionsPage: async () => {},
+        openOptionsPage: async () => {
+          optionsPageCalls += 1
+        },
         getURL,
         createTab: async (properties: unknown) => tabs.push(properties),
       },
@@ -157,6 +160,26 @@ describe('createSettingsOpener', () => {
     await openSettings()
 
     assert.equal(lookups, 1)
+    // The second click runs the open path with the cached platform.
+    assert.equal(optionsPageCalls, 2)
     assert.deepEqual(tabs, [])
+  })
+
+  it('allows a retry after the first open fails', async () => {
+    const tabs: unknown[] = []
+    let attempts = 0
+    const openSettings = createSettingsOpener(async () => 'android', {
+      getURL,
+      createTab: async (properties: unknown) => {
+        attempts += 1
+        if (attempts === 1) throw new Error('tab create failed')
+        tabs.push(properties)
+      },
+    })
+
+    await assert.rejects(openSettings(), /tab create failed/)
+    await openSettings()
+
+    assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
   })
 })

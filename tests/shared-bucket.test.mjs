@@ -2,8 +2,8 @@
 // heartbeats from merging, so both record about 0 s. The extension has to
 // notice that and say so (ActivityWatch/aw-watcher-web#205, #291).
 //
-// Runs the real heartbeat.ts, client.ts, helpers.ts and
-// storage.ts for each profile, against an in-memory bucket that merges
+// Runs the real heartbeat.ts, client.ts, helpers.ts, storage.ts and aw-client
+// for each profile, against an in-memory bucket behind fetch() that merges
 // heartbeats the way aw-server does.
 //
 // Run with: node --test tests/shared-bucket.test.mjs
@@ -47,9 +47,10 @@ async function profile(name) {
         join(out, 'config.mjs'),
         "export default { heartbeat: { alarmName: 'heartbeat', intervalInSeconds: 60 } }\n",
     )
+    // One attempt instead of four, so that an outage doesn't take seconds.
     await writeFile(
-        join(out, 'aw-client.mjs'),
-        'export class FetchError {}\nexport class AWClient {}\n',
+        join(out, 'p-retry.mjs'),
+        'export default (attempt) => attempt()\n',
     )
     for (const file of [
         'storage',
@@ -76,49 +77,51 @@ async function profile(name) {
                     "from 'webextension-polyfill'",
                     `from '${up}stub-browser.mjs'`,
                 )
-                .replace("from 'aw-client'", `from '${up}aw-client.mjs'`),
+                .replace("from 'p-retry'", `from '${up}p-retry.mjs'`),
         )
     }
     const load = (file) => import(pathToFileURL(join(out, file)).href)
     return {
         stub: await load('stub-browser.mjs'),
         storage: await load('storage.mjs'),
+        client: await load('background/client.mjs'),
         heartbeat: await load('background/heartbeat.mjs'),
     }
 }
 
-function fakeServer() {
-    const events = []
-    return {
-        events,
-        async heartbeat(_bucket, pulsetime, { data, timestamp }) {
-            const last = events.at(-1)
-            const gap =
-                last && (timestamp - last.timestamp) / 1000 - last.duration
-            if (
-                last &&
-                gap <= pulsetime &&
-                JSON.stringify(last.data) === JSON.stringify(data)
-            ) {
-                last.duration = Math.max(
-                    last.duration,
-                    (timestamp - last.timestamp) / 1000,
-                )
-            } else events.push({ timestamp, data, duration: 0 })
-            return { ...events.at(-1) }
-        },
-    }
+function fakeServer(t) {
+    const server = { events: [], down: false }
+    t.mock.method(globalThis, 'fetch', async (url, { body }) => {
+        if (server.down) return new Response('', { status: 503 })
+        const { events } = server
+        const { pathname, searchParams } = new URL(url)
+        assert.match(pathname, /^\/api\/0\/buckets\/[^/]+\/heartbeat$/)
+        const pulsetime = Number(searchParams.get('pulsetime'))
+        const { data, timestamp } = JSON.parse(body)
+        const last = events.at(-1)
+        const sinceStart =
+            last && (Date.parse(timestamp) - Date.parse(last.timestamp)) / 1000
+        if (
+            last &&
+            sinceStart - last.duration <= pulsetime &&
+            JSON.stringify(last.data) === JSON.stringify(data)
+        ) {
+            last.duration = Math.max(last.duration, sinceStart)
+        } else events.push({ timestamp, data, duration: 0 })
+        return Response.json(events.at(-1))
+    })
+    return server
 }
 
 let run = 0
 async function open(t, urls) {
     t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
-    const server = fakeServer()
+    const server = fakeServer(t)
     const profiles = []
     for (const url of urls) {
         const p = await profile(`run${run++}`)
         Object.assign(p.stub.page, { url, title: url })
-        p.alarm = p.heartbeat.heartbeatAlarmListener(server)
+        p.alarm = p.heartbeat.heartbeatAlarmListener(p.client.getClient())
         p.warns = async () =>
             p.storage.isSharedBucketActive(
                 await p.storage.getSharedBucket(),
@@ -198,6 +201,25 @@ test('an overlap now and then does not add up to a warning', async (t) => {
     }
     assert.equal(await a.warns(), false)
     assert.deepEqual(a.stub.notifications, [])
+})
+
+test('a failed heartbeat before a tab change is not another profile', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    const visit = async (url) => {
+        Object.assign(a.stub.page, { url, title: url })
+        await a.alarm({ name: 'heartbeat' })
+        t.mock.timers.tick(15_000)
+    }
+    for (let i = 0; i < 5; i++) {
+        await visit(`https://a.test/${i}`)
+        server.down = true
+        await visit(`https://b.test/${i}`)
+        server.down = false
+        await visit(`https://c.test/${i}`)
+    }
+    assert.equal(await a.warns(), false)
+    assert.equal(await a.storage.getSharedBucket(), undefined)
 })
 
 for (const [setter, same, other] of [

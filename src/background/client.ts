@@ -88,11 +88,13 @@ async function checkSharedBucket(
   stored: IEvent,
   sentAt: Date,
   pulsetime: number,
-  previousSync: string | undefined,
+  previous: Awaited<ReturnType<typeof getSyncStatus>>,
 ) {
-  if (stored.timestamp.getTime() < sentAt.getTime() || !previousSync) return
+  if (stored.timestamp.getTime() < sentAt.getTime() || !previous.date) return
+  // Our last heartbeat never arrived, so there was nothing to extend.
+  if (previous.success === false) return
   // After a pause or a restart, a new event is what should happen.
-  const silence = sentAt.getTime() - new Date(previousSync).getTime()
+  const silence = sentAt.getTime() - new Date(previous.date).getTime()
   if (silence > pulsetime * 1000) return
 
   const { firstWarning } = await addSharedBucketSighting(sentAt)
@@ -132,12 +134,9 @@ export async function sendHeartbeat(
     .then(async (stored: IEvent | void) => {
       if (extendsLastEvent && stored) {
         // The event was delivered: a failure here is not a server outage.
-        await checkSharedBucket(
-          stored,
-          timestamp,
-          pulsetime,
-          syncStatus.date,
-        ).catch((err) => console.error('Failed to check the bucket:', err))
+        await checkSharedBucket(stored, timestamp, pulsetime, syncStatus).catch(
+          (err) => console.error('Failed to check the bucket:', err),
+        )
       }
       if (syncStatus.success === false) {
         emitNotification(

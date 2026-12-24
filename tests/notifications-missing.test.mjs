@@ -222,3 +222,37 @@ test('without notifications API: failed heartbeat after a success still resolves
     await assert.doesNotReject(send(failingClient()))
     assert.equal(storage.state.syncStatus.success, false)
 })
+
+// ActivityWatch/aw-watcher-web#287: on a fresh install the stored sync status is
+// `undefined`, not `true`. An unreachable server must still be announced once,
+// and the later recovery must then be announced too.
+
+test('fresh install: first failed send announces the outage once', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: undefined }
+    await send(failingClient())
+    await send(failingClient())
+    await send(failingClient())
+    assert.deepEqual(
+        created.map(({ title }) => title),
+        ['Unable to send event to server'],
+    )
+})
+
+test('fresh install: outage then recovery announces both transitions', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: undefined }
+    await send(failingClient())
+    await send(okClient())
+    assert.deepEqual(
+        created.map(({ title }) => title),
+        ['Unable to send event to server', 'Now connected again'],
+    )
+})
+
+test('fresh install: first successful send is silent', async () => {
+    browser.notifications = { create: (opts) => created.push(opts) }
+    storage.state.syncStatus = { success: undefined }
+    await send(okClient())
+    assert.deepEqual(created, [])
+})

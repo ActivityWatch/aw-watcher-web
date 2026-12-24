@@ -199,3 +199,22 @@ test('an overlap now and then does not add up to a warning', async (t) => {
     assert.equal(await a.warns(), false)
     assert.deepEqual(a.stub.notifications, [])
 })
+
+for (const [setter, same, other] of [
+    ['setHostname', 'pc', 'pc-work'],
+    ['setBrowserName', 'chrome', 'brave'],
+]) {
+    test(`${setter} to another bucket ends the warning`, async (t) => {
+        const { profiles, minute } = await open(t, [
+            'https://a.test/',
+            'https://b.test/',
+        ])
+        const [a] = profiles
+        for (let i = 0; i < 5; i++) await minute()
+        await a.storage[setter](same)
+        assert.equal(await a.warns(), true)
+        await a.storage[setter](other)
+        assert.equal(await a.warns(), false)
+        assert.equal((await a.storage.getSharedBucket()).notified, true)
+    })
+}

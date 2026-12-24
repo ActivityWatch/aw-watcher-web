@@ -110,7 +110,7 @@ export const getBrowserName = (): Promise<BrowserName | undefined> =>
     .get('browserName')
     .then((data: StorageData) => data.browserName as string | undefined)
 export const setBrowserName = (browserName: BrowserName) =>
-  browser.storage.local.set({ browserName })
+  setBucketName({ browserName })
 
 // Whether the stored browser name was explicitly chosen in the settings page.
 // Missing (legacy installs) means the name came from auto-detection, which
@@ -128,8 +128,7 @@ export const getHostname = (): Promise<Hostname | undefined> =>
   browser.storage.local
     .get('hostname')
     .then((data: StorageData) => data.hostname as string | undefined)
-export const setHostname = (hostname: Hostname) =>
-  browser.storage.local.set({ hostname })
+export const setHostname = (hostname: Hostname) => setBucketName({ hostname })
 
 type ApiKey = string
 export const getApiKey = (): Promise<ApiKey | undefined> =>
@@ -179,4 +178,19 @@ export const addSharedBucketSighting = async (
   const notified = Boolean(before?.notified) || firstWarning
   await browser.storage.local.set({ sharedBucket: { seen, notified } })
   return { firstWarning }
+}
+
+// Browser and hostname name the bucket. Under a new name, what was seen in the
+// old bucket says nothing any more.
+async function setBucketName(
+  change: { browserName: BrowserName } | { hostname: Hostname },
+) {
+  const [key, value] = Object.entries(change)[0]
+  const before = await browser.storage.local.get([key, 'sharedBucket'])
+  const sharedBucket = before.sharedBucket as SharedBucket | undefined
+  await browser.storage.local.set(
+    sharedBucket && before[key] !== value
+      ? { ...change, sharedBucket: { ...sharedBucket, seen: [] } }
+      : change,
+  )
 }

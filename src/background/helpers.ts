@@ -5,6 +5,19 @@ import {
   getBrowserNameUserSelected,
   setBrowserName,
 } from '../storage'
+import { forkBucketFromBrowserInfo } from './browserFork'
+
+async function refineFirefoxFork(): Promise<string> {
+  // getBrowserInfo is Firefox-only; missing on Chromium and on Firefox < 51.
+  const getBrowserInfo = (browser.runtime as any).getBrowserInfo
+  if (typeof getBrowserInfo !== 'function') return 'firefox'
+  try {
+    const info = await getBrowserInfo.call(browser.runtime)
+    return forkBucketFromBrowserInfo(info)
+  } catch {
+    return 'firefox'
+  }
+}
 
 export const getTab = (id: number) => browser.tabs.get(id)
 export const getTabs = (query: browser.Tabs.QueryQueryInfoType = {}) =>
@@ -79,6 +92,9 @@ export const getTabGroup = async (
 }
 
 export function emitNotification(title: string, message: string) {
+  // Safari web extensions do not implement the notifications API. Throwing
+  // here would abort the heartbeat being sent and leave the sync status stuck.
+  if (!browser.notifications?.create) return
   browser.notifications.create({
     type: 'basic',
     iconUrl: browser.runtime.getURL('logo-128.png'),
@@ -106,7 +122,11 @@ export const getBrowser = async (): Promise<string> => {
     return storedName
   }
 
-  const browserName = detectBrowser()
+  let browserName = detectBrowser()
+  // Refine Firefox-family detection so forks like Zen get their own bucket.
+  if (browserName === 'firefox') {
+    browserName = await refineFirefoxFork()
+  }
 
   await setBrowserName(browserName)
   return browserName

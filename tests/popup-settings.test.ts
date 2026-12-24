@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { openSettingsPage, SETTINGS_PAGE_PATH } from '../src/popup/settings.ts'
+import {
+  openSettingsPage,
+  settingsApiForPlatform,
+  SETTINGS_PAGE_PATH,
+} from '../src/popup/settings.ts'
 
 const getURL = (path: string) => `chrome-extension://id/${path}`
 
@@ -45,6 +49,38 @@ describe('openSettingsPage', () => {
       createTab: async (properties) => tabs.push(properties),
     })
     assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
+  })
+
+  it('opens a tab on Android, where openOptionsPage resolves without navigating', async () => {
+    // Firefox for Android reports `runtime.openOptionsPage` (MDN compat: since
+    // 57) but has no options UI, so the call can resolve and do nothing.
+    const tabs: unknown[] = []
+    let calls = 0
+    const api = {
+      openOptionsPage: async () => {
+        calls += 1
+      },
+      getURL,
+      createTab: async (properties: unknown) => tabs.push(properties),
+    }
+    await openSettingsPage(settingsApiForPlatform('android', api))
+    assert.equal(calls, 0)
+    assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
+  })
+
+  it('keeps the options page API on desktop platforms', async () => {
+    const tabs: unknown[] = []
+    let calls = 0
+    const api = {
+      openOptionsPage: async () => {
+        calls += 1
+      },
+      getURL,
+      createTab: async (properties: unknown) => tabs.push(properties),
+    }
+    await openSettingsPage(settingsApiForPlatform('linux', api))
+    assert.equal(calls, 1)
+    assert.deepEqual(tabs, [])
   })
 
   it('matches the options_ui page declared in the manifest', async () => {

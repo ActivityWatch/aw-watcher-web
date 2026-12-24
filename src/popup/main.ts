@@ -12,7 +12,7 @@ import {
   getHostname,
   getProfileName,
 } from '../storage'
-import { openSettingsPage } from './settings'
+import { openSettingsPage, settingsApiForPlatform } from './settings'
 
 function setConnected(connected: boolean | undefined) {
   const connectedColor = connected ? '#00AA00' : '#FF0000'
@@ -121,12 +121,28 @@ function domListeners() {
     throw Error('Settings button is not a link')
   settingsButton.addEventListener('click', (event) => {
     event.preventDefault()
-    openSettingsPage({
-      openOptionsPage: browser.runtime.openOptionsPage,
-      getURL: (path) => browser.runtime.getURL(path),
-      createTab: (properties) => browser.tabs.create(properties),
-    }).catch((error) => console.error('Failed to open settings page:', error))
+    void getPlatformOs()
+      .then((os) =>
+        openSettingsPage(
+          settingsApiForPlatform(os, {
+            openOptionsPage: browser.runtime.openOptionsPage,
+            getURL: (path) => browser.runtime.getURL(path),
+            createTab: (properties) => browser.tabs.create(properties),
+          }),
+        ),
+      )
+      .catch((error) => console.error('Failed to open settings page:', error))
   })
+}
+
+async function getPlatformOs(): Promise<string | undefined> {
+  try {
+    const platform = await browser.runtime.getPlatformInfo()
+    return platform.os
+  } catch (error) {
+    console.warn('Could not read platform info, assuming desktop:', error)
+    return undefined
+  }
 }
 
 async function initSupportNudge() {

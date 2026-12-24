@@ -14,6 +14,19 @@ export interface OpenSettingsApi {
   createTab: (properties: { active: boolean; url: string }) => Promise<unknown>
 }
 
+/**
+ * Firefox for Android ships `runtime.openOptionsPage` but has no options UI, so
+ * the call can resolve without navigating anywhere. On Android, skip the API and
+ * go straight to opening the settings page in a tab.
+ */
+export function settingsApiForPlatform(
+  os: string | undefined,
+  api: OpenSettingsApi,
+): OpenSettingsApi {
+  if (os !== 'android') return api
+  return { ...api, openOptionsPage: undefined }
+}
+
 export async function openSettingsPage(api: OpenSettingsApi): Promise<void> {
   if (typeof api.openOptionsPage === 'function') {
     try {

@@ -56,7 +56,7 @@ Download the latest development build from our [GitHub Actions][gh-actions]:
 
 ### Settings
 
-Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), the settings page opens in a new tab instead.
+Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), and on Firefox for Android, which has no options page UI, the settings page opens in a new tab instead.
 
 ### Firefox Enterprise Policy
 

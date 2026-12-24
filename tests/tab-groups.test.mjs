@@ -87,6 +87,9 @@ const MODULE_MAP = {
     '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    // Passes the browser-reported title through; url-in-title.test.mjs
+    // covers the real one.
+    './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     'punycode.js': pathToFileURL(require.resolve('punycode.js/punycode.es6.js'))
         .href,
@@ -125,6 +128,11 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            // A test can set globalThis.originalTitle to stand in for the
+            // page's answer; otherwise the reported title passes through.
+            'stub-url-in-title.mjs':
+                'export const originalTitle = async (id, url, title) =>\n' +
+                '    globalThis.originalTitle ? globalThis.originalTitle(id, url, title) : title\n',
         }
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
@@ -820,4 +828,27 @@ test('sound on a page with a ticking title is sent at once and does not free the
     tab.title = '0:09'
     await update(tab.id, { title: tab.title }, tab)
     assert.equal(client.sent.length, 2, 'the title still waits')
+})
+
+test('the heartbeat records the page title without the URL suffix', async (t) => {
+    t.after(() => delete globalThis.originalTitle)
+    const asked = []
+    globalThis.originalTitle = async (id, url, title) => {
+        asked.push([id, url, title])
+        return 'Example'
+    }
+    useTab(makeTab({ title: 'Example - https://example.com/' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(asked, [
+        [1, 'https://example.com/', 'Example - https://example.com/'],
+    ])
+    assert.deepEqual(sentData(), [BASE])
+})
+
+test('a tab that changed while its title was read is not sent', async (t) => {
+    t.after(() => delete globalThis.originalTitle)
+    globalThis.originalTitle = async () => undefined
+    useTab(makeTab())
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [])
 })

@@ -135,6 +135,9 @@ async function startWorker({
             },
             '../storage': storage,
             '../capture-exclusions': loadSource('capture-exclusions.ts', {}),
+            './urlInTitle': {
+                originalTitle: async (_id, _url, title) => title,
+            },
             'deep-equal': (a, b) => JSON.stringify(a) === JSON.stringify(b),
             'punycode.js': {},
         },
@@ -186,6 +189,7 @@ async function startWorker({
                 },
             },
             './consent': loadSource('background/consent.ts', {}),
+            './urlInTitle': { setupUrlInTitle() {} },
             '../storage': storage,
         },
         { Date: ClockDate },

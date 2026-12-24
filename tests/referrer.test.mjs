@@ -112,6 +112,7 @@ const MODULE_MAP = {
     '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     'punycode.js': pathToFileURL(require.resolve('punycode.js')).href,
 }
@@ -149,6 +150,8 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            'stub-url-in-title.mjs':
+                'export const originalTitle = async (_id, _url, title) => title\n',
         }
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)

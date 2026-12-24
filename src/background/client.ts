@@ -1,12 +1,13 @@
 import config from '../config'
 
-import { AWClient, IEvent } from 'aw-client'
+import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
 import {
   getApiKey,
   getHostname,
   getSyncStatus,
+  setSyncErrorStatus,
   setSyncStatus,
 } from '../storage'
 
@@ -108,6 +109,8 @@ export async function sendHeartbeat(
           'Please ensure that ActivityWatch is running',
         )
       }
+      // Before the success flag: the popup reads the status when the flag changes.
+      setSyncErrorStatus(err instanceof FetchError ? err.response.status : 0)
       setSyncStatus(false)
       return logHttpError(err)
     })

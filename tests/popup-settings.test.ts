@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  createSettingsOpener,
   openSettingsPage,
   settingsApiForPlatform,
   SETTINGS_PAGE_PATH,
@@ -104,5 +105,58 @@ describe('openSettingsPage', () => {
       await readFile(new URL('../src/manifest.json', import.meta.url), 'utf8'),
     )
     assert.equal(manifest.options_ui.page, SETTINGS_PAGE_PATH)
+  })
+})
+
+describe('createSettingsOpener', () => {
+  // The popup used to fire `getPlatformOs().then(openSettingsPage)` per click,
+  // so a second click before the lookup resolved opened a second tab.
+  it('opens one tab when clicked twice before the platform lookup resolves', async () => {
+    const tabs: unknown[] = []
+    let release: (os: string) => void = () => {}
+    const platformLookup = new Promise<string>((resolve) => {
+      release = resolve
+    })
+    let lookups = 0
+    const openSettings = createSettingsOpener(
+      () => {
+        lookups += 1
+        return platformLookup
+      },
+      {
+        getURL,
+        createTab: async (properties: unknown) => tabs.push(properties),
+      },
+    )
+
+    const first = openSettings()
+    const second = openSettings()
+    release('android')
+    await Promise.all([first, second])
+
+    assert.equal(lookups, 1)
+    assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
+  })
+
+  it('resolves the platform once and reuses it on a later click', async () => {
+    const tabs: unknown[] = []
+    let lookups = 0
+    const openSettings = createSettingsOpener(
+      async () => {
+        lookups += 1
+        return 'linux'
+      },
+      {
+        openOptionsPage: async () => {},
+        getURL,
+        createTab: async (properties: unknown) => tabs.push(properties),
+      },
+    )
+
+    await openSettings()
+    await openSettings()
+
+    assert.equal(lookups, 1)
+    assert.deepEqual(tabs, [])
   })
 })

@@ -12,7 +12,7 @@ import {
   getHostname,
   getProfileName,
 } from '../storage'
-import { openSettingsPage, settingsApiForPlatform } from './settings'
+import { createSettingsOpener } from './settings'
 
 function setConnected(connected: boolean | undefined) {
   const connectedColor = connected ? '#00AA00' : '#FF0000'
@@ -119,19 +119,16 @@ function domListeners() {
   const settingsButton = document.getElementById('settings-btn')
   if (!(settingsButton instanceof HTMLAnchorElement))
     throw Error('Settings button is not a link')
+  const openSettings = createSettingsOpener(getPlatformOs, {
+    openOptionsPage: browser.runtime.openOptionsPage,
+    getURL: (path) => browser.runtime.getURL(path),
+    createTab: (properties) => browser.tabs.create(properties),
+  })
   settingsButton.addEventListener('click', (event) => {
     event.preventDefault()
-    void getPlatformOs()
-      .then((os) =>
-        openSettingsPage(
-          settingsApiForPlatform(os, {
-            openOptionsPage: browser.runtime.openOptionsPage,
-            getURL: (path) => browser.runtime.getURL(path),
-            createTab: (properties) => browser.tabs.create(properties),
-          }),
-        ),
-      )
-      .catch((error) => console.error('Failed to open settings page:', error))
+    void openSettings().catch((error) =>
+      console.error('Failed to open settings page:', error),
+    )
   })
 }
 

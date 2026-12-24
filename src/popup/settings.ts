@@ -29,6 +29,32 @@ export function settingsApiForPlatform(
   return { ...api, openOptionsPage: undefined }
 }
 
+/**
+ * Builds the settings click handler.
+ *
+ * The platform is resolved on the first call and cached, so the navigation does
+ * not depend on a lookup that is still pending. Repeated calls are ignored: the
+ * popup is discarded once the settings page opens, and without the latch a
+ * double-click opened two tabs.
+ */
+export function createSettingsOpener(
+  getPlatformOs: () => Promise<string | undefined>,
+  api: OpenSettingsApi,
+): () => Promise<void> {
+  let platformOs: string | undefined
+  let resolved = false
+  let opening = false
+  return async () => {
+    if (opening) return
+    opening = true
+    if (!resolved) {
+      platformOs = await getPlatformOs()
+      resolved = true
+    }
+    await openSettingsPage(settingsApiForPlatform(platformOs, api))
+  }
+}
+
 export async function openSettingsPage(api: OpenSettingsApi): Promise<void> {
   if (typeof api.openOptionsPage === 'function') {
     try {

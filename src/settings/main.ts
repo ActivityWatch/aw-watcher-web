@@ -161,7 +161,9 @@ async function initializeOptions(): Promise<void> {
 
   try {
     await restoreOptions()
-    void updateApiKeyHintForPlatform()
+    // Await the hint so the form is not enabled with the desktop wording still
+    // showing on Android (the lookup used to be fired and forgotten).
+    await updateApiKeyHintForPlatform()
     optionsReady = true
     if (button) button.disabled = false
   } catch (error) {

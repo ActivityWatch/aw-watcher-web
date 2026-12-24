@@ -3,6 +3,12 @@ name: Release
 # Builds store artifacts on version tags (v*), creates a GitHub release, and
 # publishes to the extension stores when credentials are configured.
 #
+# To (re)publish an existing tag, e.g. after a store step failed, run it by hand:
+#   gh workflow run release.yml -f tag=v1.2.3 -f stores=chrome
+# This builds the tag's source with this workflow and leaves an existing
+# GitHub release's assets alone. Limit `stores` to the ones that failed: the
+# stores reject a version they already have, which would fail the run.
+#
 # Store publishing requires these repository secrets:
 #   Chrome Web Store (https://github.com/fregante/chrome-webstore-upload/blob/main/How%20to%20generate%20Google%20API%20keys.md):
 #     CWS_CLIENT_ID, CWS_CLIENT_SECRET, CWS_REFRESH_TOKEN
@@ -12,11 +18,22 @@ name: Release
 #     EDGE_PRODUCT_ID, EDGE_CLIENT_ID, EDGE_API_KEY
 # Missing credentials skip the corresponding publish step with a warning, so
 # the GitHub release still gets created and the zips can be uploaded manually.
+# Each store publishes independently: one store failing does not skip the
+# others, and the job fails at the end if any of them failed.
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag to build and publish (e.g. v1.2.3)'
+        required: true
+      stores:
+        description: 'Comma-separated stores to publish to (chrome, firefox, edge)'
+        required: true
+        default: 'chrome,firefox,edge'
 
 permissions:
   contents: write
@@ -24,11 +41,31 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      STORES_INPUT: ${{ inputs.stores || 'chrome,firefox,edge' }}
 
     steps:
+      - name: Validate inputs
+        run: |
+          case "$TAG" in
+            v[0-9]*) ;;
+            *) echo "::error::Not a version tag: '$TAG'"; exit 1 ;;
+          esac
+          # Normalize to ",a,b," so steps can match ",chrome," etc.
+          stores=",$(echo "$STORES_INPUT" | tr -d ' '),"
+          for s in $(echo "$stores" | tr ',' ' '); do
+            case "$s" in
+              chrome|firefox|edge) ;;
+              *) echo "::error::Unknown store: '$s' (expected chrome, firefox or edge)"; exit 1 ;;
+            esac
+          done
+          echo "STORES=$stores" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: refs/tags/${{ env.TAG }}
           submodules: recursive
 
       - name: Use Node.js 23.x
@@ -39,7 +76,7 @@ jobs:
 
       - name: Verify manifest version matches tag
         run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          TAG_VERSION="${TAG#v}"
           MANIFEST_VERSION=$(python3 -c "import json; print(json.load(open('src/manifest.json'))['version'])")
           if [ "$TAG_VERSION" != "$MANIFEST_VERSION" ]; then
             echo "::error::Tag version ($TAG_VERSION) does not match src/manifest.json version ($MANIFEST_VERSION)"
@@ -57,13 +94,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" \
-              artifacts/chrome.zip artifacts/firefox.zip artifacts/src.zip --clobber
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo "Release $TAG exists; keeping its assets"
+            else
+              gh release upload "$TAG" \
+                artifacts/chrome.zip artifacts/firefox.zip artifacts/src.zip --clobber
+            fi
           else
-            gh release create "$GITHUB_REF_NAME" \
+            gh release create "$TAG" \
               artifacts/chrome.zip artifacts/firefox.zip artifacts/src.zip \
-              --title "$GITHUB_REF_NAME" --generate-notes
+              --title "$TAG" --generate-notes
           fi
 
       - name: Check store credentials
@@ -104,9 +145,13 @@ jobs:
           echo "amo=$amo" >> "$GITHUB_OUTPUT"
 
       - name: Publish to Chrome Web Store
-        if: steps.creds.outputs.cws == 'true'
+        id: cws
+        if: steps.creds.outputs.cws == 'true' && contains(env.STORES, ',chrome,')
+        continue-on-error: true
         env:
           EXTENSION_ID: nglaklhklhcoonedhgnpgddginnjdadi
+          # Developer account ID (not secret), required by chrome-webstore-upload v6+
+          PUBLISHER_ID: b53f7f7d-2cad-4b71-aa7a-0f5c08c4df93
           CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
@@ -114,7 +159,9 @@ jobs:
         run: npx --yes chrome-webstore-upload-cli@4.0.1 --source artifacts/chrome.zip
 
       - name: Publish to Mozilla Add-ons
-        if: steps.creds.outputs.amo == 'true'
+        id: amo
+        if: steps.creds.outputs.amo == 'true' && contains(env.STORES, ',firefox,')
+        continue-on-error: true
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -128,7 +175,9 @@ jobs:
             --approval-timeout 0
 
       - name: Publish to Microsoft Edge Add-ons
-        if: steps.creds.outputs.edge == 'true'
+        id: edge
+        if: steps.creds.outputs.edge == 'true' && contains(env.STORES, ',edge,')
+        continue-on-error: true
         env:
           PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
@@ -161,7 +210,7 @@ jobs:
           [ -n "$op" ] || { echo "::error::Edge upload returned no operation id"; exit 1; }
           poll "$base/draft/package/operations/$op"
           op=$(curl -fsS -D - -o /dev/null -X POST "${auth[@]}" -H "Content-Type: application/json" \
-                 -d '{"notes":"Automated release ${{ github.ref_name }}"}' "$base" \
+                 -d "{\"notes\":\"Automated release $TAG\"}" "$base" \
                | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}')
           [ -n "$op" ] || { echo "::error::Edge publish returned no operation id"; exit 1; }
           poll "$base/operations/$op"
@@ -172,3 +221,15 @@ jobs:
           [ "${{ steps.creds.outputs.cws }}" = "true" ] || echo "::warning::CWS credentials missing - chrome.zip was not uploaded to the Chrome Web Store"
           [ "${{ steps.creds.outputs.amo }}" = "true" ] || echo "::warning::AMO credentials missing - firefox.zip was not submitted to Mozilla Add-ons"
           [ "${{ steps.creds.outputs.edge }}" = "true" ] || echo "::warning::Edge credentials missing - chrome.zip was not uploaded to the Microsoft Edge Add-ons store"
+
+      - name: Fail if a store publish failed
+        if: always()
+        run: |
+          failed=""
+          [ "${{ steps.cws.outcome }}" != "failure" ] || failed="$failed Chrome"
+          [ "${{ steps.amo.outcome }}" != "failure" ] || failed="$failed Mozilla"
+          [ "${{ steps.edge.outcome }}" != "failure" ] || failed="$failed Edge"
+          if [ -n "$failed" ]; then
+            echo "::error::Store publish failed for:$failed"
+            exit 1
+          fi

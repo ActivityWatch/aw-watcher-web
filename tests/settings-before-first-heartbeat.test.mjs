@@ -132,6 +132,9 @@ async function openAndSaveSettings(
     )
     const { window, document } = parseHTML(html)
     installSelectValue(window)
+    // linkedom has no form validation either.
+    window.HTMLInputElement.prototype.setCustomValidity = () => {}
+    window.HTMLInputElement.prototype.reportValidity = () => true
     window.close = () => {}
     load(
         'settings/main.ts',

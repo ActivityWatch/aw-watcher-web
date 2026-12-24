@@ -9,7 +9,13 @@ import {
   setApiKey,
   getProfileName,
   setProfileName,
+  getStripUrlPath,
+  setStripUrlPath,
+  getServerPort,
+  setServerPort,
 } from '../storage'
+import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
+import config from '../config'
 import { detectBrowser } from '../background/helpers'
 
 let optionsReady = false
@@ -45,9 +51,24 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
   const apiKey = apiKeyInput?.value?.trim() ?? ''
 
+  const serverPortInput =
+    document.querySelector<HTMLInputElement>('#serverPort')
+  const serverPortText = serverPortInput?.value?.trim() ?? ''
+  const serverPort = parseServerPort(serverPortText)
+  if (serverPortText && serverPort === undefined) {
+    serverPortInput?.setCustomValidity('Enter a port between 1 and 65535')
+    serverPortInput?.reportValidity()
+    return
+  }
+  serverPortInput?.setCustomValidity('')
+
   const profileNameInput =
     document.querySelector<HTMLInputElement>('#profileName')
   const profileName = profileNameInput?.value ?? ''
+
+  const stripUrlPathInput =
+    document.querySelector<HTMLInputElement>('#stripUrlPath')
+  const stripUrlPath = stripUrlPathInput?.checked ?? false
 
   const form = e.target as HTMLFormElement
   const button = form.querySelector<HTMLButtonElement>('button')
@@ -63,6 +84,20 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     await setBrowserNameUserSelected(true)
     await setHostname(hostname)
     await setProfileName(profileName)
+    await setStripUrlPath(stripUrlPath)
+    // Drop the last heartbeat only when the effective destination changes,
+    // not when switching between blank and an explicit default port.
+    if (
+      serverBaseUrl(serverPort, config.isDevelopment) !==
+      serverBaseUrl(await getServerPort(), config.isDevelopment)
+    ) {
+      await browser.storage.local.remove('heartbeatData')
+    }
+    if (serverPort !== undefined) {
+      await setServerPort(serverPort)
+    } else {
+      await browser.storage.local.remove('serverPort')
+    }
     if (apiKey) {
       await setApiKey(apiKey)
     } else {
@@ -125,6 +160,19 @@ async function restoreOptions(): Promise<void> {
       profileNameInput.value = profileName
     }
 
+    const stripUrlPathInput =
+      document.querySelector<HTMLInputElement>('#stripUrlPath')
+    if (stripUrlPathInput) {
+      stripUrlPathInput.checked = await getStripUrlPath()
+    }
+
+    const serverPort = await getServerPort()
+    const serverPortInput =
+      document.querySelector<HTMLInputElement>('#serverPort')
+    if (serverPortInput && serverPort !== undefined) {
+      serverPortInput.value = String(serverPort)
+    }
+
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
     if (apiKeyInput && apiKey !== undefined) {
@@ -163,6 +211,13 @@ document.addEventListener('DOMContentLoaded', () => {
 document
   .querySelector('#browser')
   ?.addEventListener('change', toggleCustomBrowserInput)
+// A rejected port sets a custom validity error; clear it on edit, or the
+// browser keeps blocking submit before saveOptions can run again.
+document
+  .querySelector<HTMLInputElement>('#serverPort')
+  ?.addEventListener('input', (e) =>
+    (e.target as HTMLInputElement).setCustomValidity(''),
+  )
 const form = document.querySelector('form')
 if (form) {
   form.addEventListener('submit', (e: Event) => {

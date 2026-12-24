@@ -135,6 +135,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
             },
         },
         'p-retry': (fn) => fn(),
+        './serverUrl': loadSource('background/serverUrl.ts', {}),
         './helpers': {
             emitNotification() {},
             getBrowser: async () => 'chrome',

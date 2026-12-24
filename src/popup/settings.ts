@@ -17,13 +17,15 @@ export interface OpenSettingsApi {
 /**
  * Firefox for Android ships `runtime.openOptionsPage` but has no options UI, so
  * the call can resolve without navigating anywhere. On Android, skip the API and
- * go straight to opening the settings page in a tab.
+ * go straight to opening the settings page in a tab. An unknown platform takes
+ * the same path: assuming desktop would silently reproduce the Android failure
+ * when `getPlatformInfo()` rejects.
  */
 export function settingsApiForPlatform(
   os: string | undefined,
   api: OpenSettingsApi,
 ): OpenSettingsApi {
-  if (os !== 'android') return api
+  if (os !== undefined && os !== 'android') return api
   return { ...api, openOptionsPage: undefined }
 }
 

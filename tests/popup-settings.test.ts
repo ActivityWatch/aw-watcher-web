@@ -68,6 +68,21 @@ describe('openSettingsPage', () => {
     assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
   })
 
+  it('opens a tab when the platform is unknown', async () => {
+    const tabs: unknown[] = []
+    let calls = 0
+    const api = {
+      openOptionsPage: async () => {
+        calls += 1
+      },
+      getURL,
+      createTab: async (properties: unknown) => tabs.push(properties),
+    }
+    await openSettingsPage(settingsApiForPlatform(undefined, api))
+    assert.equal(calls, 0)
+    assert.deepEqual(tabs, [{ active: true, url: getURL(SETTINGS_PAGE_PATH) }])
+  })
+
   it('keeps the options page API on desktop platforms', async () => {
     const tabs: unknown[] = []
     let calls = 0

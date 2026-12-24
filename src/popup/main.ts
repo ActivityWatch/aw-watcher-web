@@ -26,10 +26,16 @@ function setConnected(connected: boolean | undefined) {
   connectedIcon.style.setProperty('color', connectedColor)
 }
 
-async function setConnectionHint(connected: boolean | undefined) {
+// Storage events come in pairs (status, then flag) and each one renders from a
+// fresh read, so only the newest render may write.
+let hintRender = 0
+
+async function setConnectionHint() {
+  const render = ++hintRender
   const hint = document.getElementById('status-connection-hint')
   if (!hint) throw Error('Connection hint is not defined')
-  const [baseUrl, status, consentStatus] = await Promise.all([
+  const [{ success }, baseUrl, status, consentStatus] = await Promise.all([
+    getSyncStatus(),
     getBaseUrl(),
     getSyncErrorStatus(),
     getConsentStatus(),
@@ -37,7 +43,8 @@ async function setConnectionHint(connected: boolean | undefined) {
   const consentPending = Boolean(
     consentStatus.required && !consentStatus.consent,
   )
-  const text = connectionHint(baseUrl, connected, status, consentPending)
+  if (render !== hintRender) return
+  const text = connectionHint(baseUrl, success, status, consentPending)
   hint.textContent = text ?? ''
   hint.hidden = text === undefined
 }
@@ -79,17 +86,14 @@ async function renderStatus() {
 
   // Connected
   setConnected(syncStatus.success)
-  setConnectionHint(syncStatus.success)
+  setConnectionHint()
   watchSyncSuccess((success) => {
     setConnected(success)
-    setConnectionHint(success)
+    setConnectionHint()
   })
   // A failure that changes from "unreachable" to HTTP 401 leaves the sync flag
   // false, so its change event never fires: refresh on the status too.
-  watchSyncErrorStatus(async () => {
-    const { success } = await getSyncStatus()
-    setConnectionHint(success)
-  })
+  watchSyncErrorStatus(() => setConnectionHint())
 
   // Last sync
   setSyncDate(syncStatus.date)

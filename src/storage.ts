@@ -150,6 +150,13 @@ export const setProfileName = (profileName: ProfileName) => {
   return browser.storage.local.set({ profileName: trimmed })
 }
 
+export const getStripUrlPath = (): Promise<boolean> =>
+  browser.storage.local
+    .get('stripUrlPath')
+    .then((data: StorageData) => data.stripUrlPath === true)
+export const setStripUrlPath = (stripUrlPath: boolean) =>
+  browser.storage.local.set({ stripUrlPath })
+
 // When another browser profile was seen writing to the same bucket.
 type SharedBucket = { seen: string[]; notified: boolean }
 const SHARED_BUCKET_WINDOW = 10 * 60 * 1000

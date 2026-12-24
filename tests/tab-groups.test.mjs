@@ -585,8 +585,8 @@ test('a background title update does not suppress the first change after activat
         ['Mail (4)', 'Mail (4)', 'Mail (0)'],
     )
 
-    // Throttling still applies within the window opened by that send.
-    t.mock.timers.tick(1000)
+    // Throttling still applies once the titles of the activation have settled.
+    t.mock.timers.tick(5000)
     background.title = 'Mail (1)'
     await heartbeat.tabUpdatedListener(CLIENT)(
         background.id,
@@ -639,17 +639,17 @@ for (const kind of ['URL', 'group']) {
             kind === 'group' ? 'Work' : undefined,
         )
 
-        // Resetting the window must not disable subsequent title throttling.
-        t.mock.timers.tick(1000)
+        // Resetting the window must not disable title throttling after the load.
+        t.mock.timers.tick(5000)
         tab.title = 'Real page title (1)'
         await update(tab.id, { title: tab.title }, tab)
         assert.equal(client.sent.length, sendsBeforeTitle + 2)
     })
 }
 
-// Throttling deliberately samples title churn, including multi-stage page loads.
-// A navigation resets the window for the first title, not every later title.
-test('the alarm samples the settled title after throttling post-navigation churn', async (t) => {
+// Pages often set their title in stages while they load. Those titles are sent
+// at once; a title that keeps changing after that is sampled by the alarm.
+test('titles set while a page loads are sent at once, later churn is sampled', async (t) => {
     t.mock.timers.enable({
         apis: ['Date'],
         now: Date.parse('2026-12-14T04:00:00Z'),
@@ -662,19 +662,27 @@ test('the alarm samples the settled title after throttling post-navigation churn
     t.mock.timers.tick(200)
     tab.title = 'YouTube'
     await update(tab.id, { title: tab.title }, tab)
-    const sendsAfterFirstTitle = client.sent.length
-
     t.mock.timers.tick(600)
     tab.title = 'Video name - YouTube'
     await update(tab.id, { title: tab.title }, tab)
-    assert.equal(client.sent.length, sendsAfterFirstTitle)
-    assert.equal(sentData().at(-1).title, 'YouTube')
+    // A visit that ends here keeps the video's name, not the placeholder.
+    assert.equal(sentData().at(-1).title, 'Video name - YouTube')
+
+    // Once the page has loaded, a title that goes on changing is held back.
+    t.mock.timers.tick(5_000)
+    const sendsAfterLoad = client.sent.length
+    for (const count of [1, 2, 3]) {
+        t.mock.timers.tick(1_000)
+        tab.title = `(${count}) Video name - YouTube`
+        await update(tab.id, { title: tab.title }, tab)
+    }
+    assert.equal(client.sent.length, sendsAfterLoad)
 
     // The alarm must read the live tab, not the last title-only snapshot.
-    t.mock.timers.tick(59_200)
+    t.mock.timers.tick(51_200)
     await heartbeat.heartbeatAlarmListener(CLIENT)({ name: 'heartbeat' })
-    assert.equal(client.sent.length, sendsAfterFirstTitle + 2)
-    assert.equal(sentData().at(-1).title, 'Video name - YouTube')
+    assert.equal(client.sent.length, sendsAfterLoad + 2)
+    assert.equal(sentData().at(-1).title, '(3) Video name - YouTube')
     assert.equal(sentData().at(-1).url, tab.url)
     assert.equal(client.sent.at(-1).timestamp.getTime(), Date.now())
 })

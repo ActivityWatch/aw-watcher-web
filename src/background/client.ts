@@ -4,14 +4,23 @@ import { AWClient, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
 import {
+  addSharedBucketSighting,
   getApiKey,
   getHostname,
   getSyncStatus,
   setSyncStatus,
 } from '../storage'
 
+// aw-client's heartbeat() drops the server's answer: the event as it is stored
+// now. Skipping its queue is safe, heartbeat.ts sends one at a time.
+class Client extends AWClient {
+  heartbeat(bucketId: string, pulsetime: number, event: IEvent): Promise<any> {
+    return this['send_heartbeat'](bucketId, pulsetime, event)
+  }
+}
+
 export const getClient = () =>
-  new AWClient('aw-client-web', { testing: config.isDevelopment })
+  new Client('aw-client-web', { testing: config.isDevelopment })
 
 export const loadApiKey = async (client: AWClient) => {
   client.token = await getApiKey()
@@ -66,12 +75,42 @@ export async function detectHostname(client: AWClient) {
     })
 }
 
+/**
+ * The server only extends the latest event of a bucket. When a second browser
+ * profile writes to the same bucket, every heartbeat starts a new event of
+ * zero length and both profiles lose their time.
+ *
+ * So if a heartbeat that should have extended our last event became a new one,
+ * somebody else has written in between. (Asking for the latest event would be
+ * more direct, but the server doesn't let Firefox extensions read events.)
+ */
+async function checkSharedBucket(
+  stored: IEvent,
+  sentAt: Date,
+  pulsetime: number,
+  previousSync: string | undefined,
+) {
+  if (stored.timestamp.getTime() < sentAt.getTime() || !previousSync) return
+  // After a pause or a restart, a new event is what should happen.
+  const silence = sentAt.getTime() - new Date(previousSync).getTime()
+  if (silence > pulsetime * 1000) return
+
+  const { firstWarning } = await addSharedBucketSighting(sentAt)
+  if (firstWarning) {
+    emitNotification(
+      'Browser time is not being recorded',
+      'Two browsers or profiles are recording to the same place, so ActivityWatch counts neither. Click the ActivityWatch icon to see what to do.',
+    )
+  }
+}
+
 export async function sendHeartbeat(
   client: AWClient,
   bucketId: string,
   timestamp: Date,
   data: IEvent['data'],
   pulsetime: number,
+  extendsLastEvent = false,
 ) {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
@@ -90,7 +129,7 @@ export async function sendHeartbeat(
           .catch(() => {}),
     },
   )
-    .then(() => {
+    .then(async (stored: IEvent | void) => {
       if (syncStatus.success === false) {
         emitNotification(
           'Now connected again',
@@ -98,6 +137,9 @@ export async function sendHeartbeat(
         )
       }
       setSyncStatus(true)
+      if (extendsLastEvent && stored) {
+        await checkSharedBucket(stored, timestamp, pulsetime, syncStatus.date)
+      }
     })
     .catch((err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that

@@ -79,7 +79,6 @@ const MODULE_MAP = {
     'aw-client': './stub-aw-client.mjs',
     '../config': './stub-config.mjs',
     './client': './stub-client.mjs',
-    './sharedBucket': './stub-shared-bucket.mjs',
     '../storage': './stub-storage.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
@@ -118,8 +117,6 @@ async function loadFixture() {
             'stub-browser.mjs': STUB_BROWSER,
             'stub-storage.mjs': STUB_STORAGE,
             'stub-client.mjs': STUB_CLIENT,
-            'stub-shared-bucket.mjs':
-                'export const detectSharedBucket = async () => {}\n',
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
         }

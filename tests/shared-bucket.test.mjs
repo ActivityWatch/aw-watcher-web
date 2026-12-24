@@ -2,7 +2,7 @@
 // heartbeats from merging, so both record about 0 s. The extension has to
 // notice that and say so (ActivityWatch/aw-watcher-web#205, #291).
 //
-// Runs the real heartbeat.ts, client.ts, sharedBucket.ts, helpers.ts and
+// Runs the real heartbeat.ts, client.ts, helpers.ts and
 // storage.ts for each profile, against an in-memory bucket that merges
 // heartbeats the way aw-server does.
 //
@@ -57,7 +57,6 @@ async function profile(name) {
         'background/client',
         'background/heartbeat',
         'background/helpers',
-        'background/sharedBucket',
     ]) {
         const up = file.includes('/') ? '../' : './'
         const { outputText } = ts.transpileModule(
@@ -92,9 +91,6 @@ function fakeServer() {
     const events = []
     return {
         events,
-        async getEvents() {
-            return events.slice(-1)
-        },
         async heartbeat(_bucket, pulsetime, { data, timestamp }) {
             const last = events.at(-1)
             const gap =
@@ -109,6 +105,7 @@ function fakeServer() {
                     (timestamp - last.timestamp) / 1000,
                 )
             } else events.push({ timestamp, data, duration: 0 })
+            return { ...events.at(-1) }
         },
     }
 }

@@ -32,6 +32,14 @@ function setSyncDate(date: string | undefined) {
   statusLastSync.innerHTML = lastSyncString
 }
 
+async function renderSharedBucketWarning(enabled: boolean) {
+  const warning = document.getElementById('shared-bucket-warning')
+  if (!warning) throw Error('Shared bucket warning is not defined')
+  warning.hidden = !(
+    enabled && isSharedBucketActive(await getSharedBucket(), new Date())
+  )
+}
+
 async function renderStatus() {
   const baseUrl = await getBaseUrl()
   const enabled = await getEnabled()
@@ -68,12 +76,7 @@ async function renderStatus() {
   setSyncDate(syncStatus.date)
   watchSyncDate(setSyncDate)
 
-  // Another profile writes to the same bucket
-  const sharedBucketWarning = document.getElementById('shared-bucket-warning')
-  if (!sharedBucketWarning) throw Error('Shared bucket warning is not defined')
-  sharedBucketWarning.hidden = !(
-    enabled && isSharedBucketActive(await getSharedBucket(), new Date())
-  )
+  await renderSharedBucketWarning(enabled)
 
   // Testing
   if (config.isDevelopment) {
@@ -115,6 +118,7 @@ function domListeners() {
   enabledCheckbox.addEventListener('change', async () => {
     const enabled = enabledCheckbox.checked
     setEnabled(enabled)
+    renderSharedBucketWarning(enabled)
   })
 
   const consentButton = document.getElementById('status-consent-btn')!

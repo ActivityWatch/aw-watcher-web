@@ -185,3 +185,17 @@ test('changing from one profile to the other does not warn', async (t) => {
         assert.deepEqual(p.stub.notifications, [])
     }
 })
+
+test('an overlap now and then does not add up to a warning', async (t) => {
+    const { profiles, minute } = await open(t, [
+        'https://a.test/',
+        'https://b.test/',
+    ])
+    const [a, b] = profiles
+    for (let i = 0; i < 6; i++) {
+        await minute([a, b])
+        for (let j = 0; j < 8; j++) await minute([a])
+    }
+    assert.equal(await a.warns(), false)
+    assert.deepEqual(a.stub.notifications, [])
+})

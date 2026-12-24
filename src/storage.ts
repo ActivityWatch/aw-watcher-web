@@ -151,17 +151,19 @@ export const setProfileName = (profileName: ProfileName) => {
   return browser.storage.local.set({ profileName: trimmed })
 }
 
-// Signs that another browser profile writes to the same bucket.
-type SharedBucket = { count: number; lastSeen: string; notified: boolean }
-const SHARED_BUCKET_MEMORY = 10 * 60 * 1000
-const isRecent = (state: SharedBucket, now: Date) =>
-  now.getTime() - new Date(state.lastSeen).getTime() < SHARED_BUCKET_MEMORY
+// When another browser profile was seen writing to the same bucket.
+type SharedBucket = { seen: string[]; notified: boolean }
+const SHARED_BUCKET_WINDOW = 10 * 60 * 1000
+const recentSightings = (state: SharedBucket | undefined, now: Date) =>
+  (state?.seen ?? []).filter(
+    (seen) => now.getTime() - new Date(seen).getTime() < SHARED_BUCKET_WINDOW,
+  )
 
 // One sighting can be a profile that is just closing, so wait for the third.
 export const isSharedBucketActive = (
   state: SharedBucket | undefined,
   now: Date,
-) => state !== undefined && state.count >= 3 && isRecent(state, now)
+) => recentSightings(state, now).length >= 3
 
 export const getSharedBucket = (): Promise<SharedBucket | undefined> =>
   browser.storage.local
@@ -171,11 +173,10 @@ export const addSharedBucketSighting = async (
   now: Date,
 ): Promise<{ firstWarning: boolean }> => {
   const before = await getSharedBucket()
-  const count = before && isRecent(before, now) ? before.count + 1 : 1
-  const state = { count, lastSeen: now.toISOString(), notified: false }
+  const seen = [...recentSightings(before, now), now.toISOString()].slice(-3)
   // Warn once per install; the popup keeps showing it while it lasts.
-  const active = isSharedBucketActive(state, now)
-  state.notified = Boolean(before?.notified) || active
-  await browser.storage.local.set({ sharedBucket: state })
-  return { firstWarning: active && !before?.notified }
+  const firstWarning = seen.length >= 3 && !before?.notified
+  const notified = Boolean(before?.notified) || firstWarning
+  await browser.storage.local.set({ sharedBucket: { seen, notified } })
+  return { firstWarning }
 }

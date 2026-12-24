@@ -3,12 +3,20 @@
 // `success` is the stored sync flag (undefined until the first send finished).
 // `status` is the HTTP status of the last failed send, 0 when the server
 // could not be reached at all.
+// `consentPending` is true on Firefox until the user has accepted the privacy
+// notice: nothing is recorded or sent before that, so a ✖ is not a fault.
 export function connectionHint(
   baseUrl: string | undefined,
   success: boolean | undefined,
   status: number | undefined,
+  consentPending = false,
 ): string | undefined {
   if (success === true) return undefined
+  if (consentPending)
+    return (
+      'Nothing is recorded yet: the extension is waiting for your consent. ' +
+      'Use "Consent to Privacy Notice" above.'
+    )
   const server = `ActivityWatch at ${baseUrl ?? 'http://127.0.0.1:5600'}`
   if (success === undefined)
     return `No answer yet from ${server}. Is ActivityWatch running on this computer?`

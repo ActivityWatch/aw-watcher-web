@@ -28,11 +28,15 @@ function setConnected(connected: boolean | undefined) {
 async function setConnectionHint(connected: boolean | undefined) {
   const hint = document.getElementById('status-connection-hint')
   if (!hint) throw Error('Connection hint is not defined')
-  const [baseUrl, status] = await Promise.all([
+  const [baseUrl, status, consentStatus] = await Promise.all([
     getBaseUrl(),
     getSyncErrorStatus(),
+    getConsentStatus(),
   ])
-  const text = connectionHint(baseUrl, connected, status)
+  const consentPending = Boolean(
+    consentStatus.required && !consentStatus.consent,
+  )
+  const text = connectionHint(baseUrl, connected, status, consentPending)
   hint.textContent = text ?? ''
   hint.hidden = text === undefined
 }

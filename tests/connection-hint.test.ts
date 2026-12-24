@@ -28,6 +28,15 @@ describe('connectionHint', () => {
     }
   })
 
+  it('says it is waiting for consent, not that the server is unreachable', () => {
+    for (const success of [undefined, false]) {
+      const hint = connectionHint(URL, success, 0, true)!
+      assert.match(hint, /waiting for your consent/)
+      assert.doesNotMatch(hint, /Can't reach|No answer/)
+    }
+    assert.equal(connectionHint(URL, true, undefined, true), undefined)
+  })
+
   it('falls back to the default address before the base URL is stored', () => {
     assert.match(connectionHint(undefined, false, 0)!, /127\.0\.0\.1:5600/)
   })

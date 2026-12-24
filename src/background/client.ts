@@ -130,6 +130,15 @@ export async function sendHeartbeat(
     },
   )
     .then(async (stored: IEvent | void) => {
+      if (extendsLastEvent && stored) {
+        // The event was delivered: a failure here is not a server outage.
+        await checkSharedBucket(
+          stored,
+          timestamp,
+          pulsetime,
+          syncStatus.date,
+        ).catch((err) => console.error('Failed to check the bucket:', err))
+      }
       if (syncStatus.success === false) {
         emitNotification(
           'Now connected again',
@@ -137,9 +146,6 @@ export async function sendHeartbeat(
         )
       }
       setSyncStatus(true)
-      if (extendsLastEvent && stored) {
-        await checkSharedBucket(stored, timestamp, pulsetime, syncStatus.date)
-      }
     })
     .catch((err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that

@@ -9,7 +9,7 @@ import {
 import {
   getClient,
   detectHostname,
-  loadApiKey,
+  loadClientSettings,
   trackHostnameLookup,
 } from './client'
 import { getIsConsentRequired, installAction } from './consent'
@@ -44,7 +44,7 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-const clientReady = loadApiKey(client)
+const clientReady = loadClientSettings(client)
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
   // Start before enabling, so every heartbeat sent once enabled waits for it.

@@ -283,14 +283,19 @@ export const tabUpdatedListener =
     if (
       changeInfo.url === undefined &&
       changeInfo.title === undefined &&
+      changeInfo.audible === undefined &&
       changeInfo.groupId === undefined
     ) {
       return
     }
+    if (tab.active === false) return
 
     const now = new Date()
+    // Sound that starts or stops is sent at once, also while a title ticks.
     const titleOnly =
-      changeInfo.url === undefined && changeInfo.groupId === undefined
+      changeInfo.url === undefined &&
+      changeInfo.groupId === undefined &&
+      changeInfo.audible === undefined
     // The window only starts once a heartbeat is actually sent. A title-only
     // update dropped for a background tab must not suppress the first change
     // after the tab becomes active.
@@ -300,12 +305,17 @@ export const tabUpdatedListener =
     if (titleOnly && throttleEntry === undefined) return
     // Navigation (including away and back to the same URL) and group changes
     // start a new context whose first title update must not inherit the old window.
-    if (!titleOnly) startTitleContext(tabId, now)
+    if (changeInfo.url !== undefined || changeInfo.groupId !== undefined) {
+      startTitleContext(tabId, now)
+    }
 
     const tabSnapshot = snapshotTab(tab)
+    // Resolve foreground eligibility at event time, even if a send holds the queue.
+    const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
+    // A paused event can be dropped without ever awaiting this lookup.
+    activeTabId.catch(() => undefined)
     await queueHeartbeat(async () => {
-      const activeWindowTab = await getActiveWindowTab()
-      if (activeWindowTab?.id !== tabId) {
+      if ((await activeTabId) !== tabId) {
         // Nothing was sent, so release the window this update opened.
         if (throttleEntry && lastTitleOnlyUpdate.get(tabId) === throttleEntry) {
           lastTitleOnlyUpdate.delete(tabId)

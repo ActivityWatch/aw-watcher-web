@@ -354,7 +354,24 @@ test('a tab update that changes only the group triggers a heartbeat', async () =
     assert.equal(client.sent.length, 3)
 })
 
-test('tab updates without url, title or group changes are ignored', async () => {
+test('starting and stopping audio on the active tab sends both transitions', async () => {
+    const tab = useTab(makeTab())
+    const onUpdated = heartbeat.tabUpdatedListener(CLIENT)
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    tab.audible = true
+    await onUpdated(tab.id, { audible: true }, tab)
+    tab.audible = false
+    await onUpdated(tab.id, { audible: false }, tab)
+
+    // Each transition closes the previous heartbeat before sending the new state.
+    assert.deepEqual(
+        sentData().map((data) => data.audible),
+        [false, false, true, true, false],
+    )
+})
+
+test('tab updates that only change the loading status are ignored', async () => {
     const tab = useTab(makeTab({ groupId: 7 }))
     await heartbeat.sendInitialHeartbeat(CLIENT)
 
@@ -685,4 +702,36 @@ test('titles set while a page loads are sent at once, later churn is sampled', a
     assert.equal(sentData().at(-1).title, '(3) Video name - YouTube')
     assert.equal(sentData().at(-1).url, tab.url)
     assert.equal(client.sent.at(-1).timestamp.getTime(), Date.now())
+})
+
+test('sound on a page with a ticking title is sent at once and does not free the title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-24T03:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 311, title: '0:01', audible: false }))
+    const update = heartbeat.tabUpdatedListener(CLIENT)
+    await update(tab.id, { title: tab.title }, tab)
+    client.sent.length = 0
+
+    t.mock.timers.tick(6000)
+    tab.title = '0:07'
+    await update(tab.id, { title: tab.title }, tab)
+    assert.equal(client.sent.length, 0, 'the title alone waits')
+
+    t.mock.timers.tick(1000)
+    tab.audible = true
+    await update(tab.id, { audible: true }, tab)
+    assert.deepEqual(
+        sentData().map((data) => [data.title, data.audible]),
+        [
+            ['0:01', false],
+            ['0:07', true],
+        ],
+    )
+
+    t.mock.timers.tick(1000)
+    tab.title = '0:09'
+    await update(tab.id, { title: tab.title }, tab)
+    assert.equal(client.sent.length, 2, 'the title still waits')
 })

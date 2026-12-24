@@ -7,6 +7,7 @@ import {
   getSyncStatus,
   setEnabled,
   watchSyncDate,
+  watchSyncErrorStatus,
   watchSyncSuccess,
   getBrowserName,
   getHostname,
@@ -81,6 +82,12 @@ async function renderStatus() {
   setConnectionHint(syncStatus.success)
   watchSyncSuccess((success) => {
     setConnected(success)
+    setConnectionHint(success)
+  })
+  // A failure that changes from "unreachable" to HTTP 401 leaves the sync flag
+  // false, so its change event never fires: refresh on the status too.
+  watchSyncErrorStatus(async () => {
+    const { success } = await getSyncStatus()
     setConnectionHint(success)
   })
 

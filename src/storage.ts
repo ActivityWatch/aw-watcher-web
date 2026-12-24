@@ -73,6 +73,9 @@ export const getSyncErrorStatus = (): Promise<number | undefined> =>
     .then(({ lastSyncErrorStatus }) =>
       typeof lastSyncErrorStatus === 'number' ? lastSyncErrorStatus : undefined,
     )
+export const watchSyncErrorStatus = (
+  cb: (status: number | undefined) => void | Promise<void>,
+) => watchKey('lastSyncErrorStatus', cb)
 export const setSyncErrorStatus = (lastSyncErrorStatus: number) =>
   browser.storage.local.set({ lastSyncErrorStatus })
 

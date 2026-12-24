@@ -140,7 +140,10 @@ async function getPlatformOs(): Promise<string | undefined> {
     const platform = await browser.runtime.getPlatformInfo()
     return platform.os
   } catch (error) {
-    console.warn('Could not read platform info, assuming desktop:', error)
+    console.warn(
+      'Could not read platform info, opening settings in a tab:',
+      error,
+    )
     return undefined
   }
 }

@@ -222,6 +222,21 @@ test('a failed heartbeat before a tab change is not another profile', async (t) 
     assert.equal(await a.storage.getSharedBucket(), undefined)
 })
 
+test('a page that changes twice within a millisecond is not another profile', async (t) => {
+    const { profiles } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    for (let i = 0; i < 5; i++) {
+        // A single-page site: the address first, its title right after.
+        a.stub.page.url = `https://a.test/${i}`
+        await a.alarm({ name: 'heartbeat' })
+        a.stub.page.title = `Page ${i}`
+        await a.alarm({ name: 'heartbeat' })
+        t.mock.timers.tick(5000)
+    }
+    assert.equal(await a.warns(), false)
+    assert.equal(await a.storage.getSharedBucket(), undefined)
+})
+
 for (const [setter, same, other] of [
     ['setHostname', 'pc', 'pc-work'],
     ['setBrowserName', 'chrome', 'brave'],

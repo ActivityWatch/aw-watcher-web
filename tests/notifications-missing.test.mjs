@@ -36,6 +36,7 @@ export const state = {
 }
 export const getApiKey = async () => undefined
 export const addSharedBucketSighting = async () => ({ firstWarning: false })
+export const getServerPort = async () => undefined
 export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })
 export const setSyncStatus = (success) => {
@@ -86,6 +87,7 @@ const MODULE_MAP = {
     '../storage': './stub-storage.mjs',
     './browserFork': './browserFork.mjs',
     './helpers': './helpers.mjs',
+    './serverUrl': './serverUrl.mjs',
 }
 
 function transpile(source, fileName) {
@@ -125,7 +127,7 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
-        for (const name of ['browserFork', 'helpers', 'client']) {
+        for (const name of ['browserFork', 'helpers', 'serverUrl', 'client']) {
             const source = await readFile(join(SRC_DIR, `${name}.ts`), 'utf8')
             const js = rewriteImports(transpile(source, `${name}.ts`))
             await writeFile(join(dir, `${name}.mjs`), js)

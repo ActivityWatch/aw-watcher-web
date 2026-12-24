@@ -284,10 +284,6 @@ test('failed send records status 0 for an unreachable server, before the flag', 
 })
 
 test('failed send records the HTTP status of a rejected request', async () => {
-    const { FetchError } = await import('aw-client-stub-for-test').catch(
-        () => ({ FetchError: undefined }),
-    )
-    void FetchError
     const awClient = {
         heartbeat: async () => {
             throw new fixture.awClient.FetchError(403)

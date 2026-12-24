@@ -17,7 +17,8 @@ export function connectionHint(
       'Nothing is recorded yet: the extension is waiting for your consent. ' +
       'Use "Consent to Privacy Notice" above.'
     )
-  const server = `ActivityWatch at ${baseUrl ?? 'http://127.0.0.1:5600'}`
+  // Don't guess an address before one is stored: testing builds use another port.
+  const server = baseUrl ? `ActivityWatch at ${baseUrl}` : 'ActivityWatch'
   if (success === undefined)
     return `No answer yet from ${server}. Is ActivityWatch running on this computer?`
   if (status === undefined || status === 0)

@@ -122,13 +122,22 @@ export const trackHostnameLookup = <T>(lookup: Promise<T>): Promise<T> => {
   return lookup
 }
 
-export const getBucketId = async (): Promise<string> => {
+// Bucket ids go into request URLs unescaped, so replace every character that
+// isn't safe there. Writing it as ~<hex>~ keeps different names different.
+const escapeProfileName = (profile: string) =>
+  profile.replace(
+    /[^\p{L}\p{M}\p{N} ._-]/gu,
+    (char) => `~${char.codePointAt(0)!.toString(16)}~`,
+  )
+
+// A named profile gets its own bucket. The server only extends a bucket's latest
+// event, so profiles that share a bucket cut each other's events to 0 s (#291).
+export const getBucketId = async (profile?: string): Promise<string> => {
   await hostnameLookup
   const browser = await getBrowser()
   const hostname = await getHostname()
-  if (hostname !== undefined) {
-    return `aw-watcher-web-${browser}_${hostname}`
-  } else {
-    return `aw-watcher-web-${browser}`
-  }
+  const parts = [`aw-watcher-web-${browser}`]
+  if (hostname !== undefined) parts.push(hostname)
+  if (profile) parts.push(escapeProfileName(profile))
+  return parts.join('_')
 }

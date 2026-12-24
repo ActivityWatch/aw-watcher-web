@@ -101,7 +101,7 @@ test('without a profile name the bucket id is unchanged', async () => {
 test('a named profile sends to its own bucket', async () => {
     const { sent, beat } = setup({ hostname: 'pc', profileName: 'Work' })
     await beat()
-    assert.deepEqual(sent, [['aw-watcher-web-chrome_pc_Work', 'Work']])
+    assert.deepEqual(sent, [['aw-watcher-web-chrome_pc~Work', 'Work']])
 })
 
 test('after a rename the old data is closed in the old bucket', async () => {
@@ -110,26 +110,38 @@ test('after a rename the old data is closed in the old bucket', async () => {
     state.profileName = 'Home'
     await beat()
     assert.deepEqual(sent, [
-        ['aw-watcher-web-chrome_pc_Work', 'Work'],
-        ['aw-watcher-web-chrome_pc_Work', 'Work'],
-        ['aw-watcher-web-chrome_pc_Home', 'Home'],
+        ['aw-watcher-web-chrome_pc~Work', 'Work'],
+        ['aw-watcher-web-chrome_pc~Work', 'Work'],
+        ['aw-watcher-web-chrome_pc~Home', 'Home'],
     ])
 })
 
 test('named profiles stay apart when the hostname is unknown', async () => {
     const { getBucketId } = setup({})
     assert.equal(await getBucketId(), 'aw-watcher-web-chrome')
-    assert.equal(await getBucketId('Work'), 'aw-watcher-web-chrome_Work')
+    assert.equal(await getBucketId('Work'), 'aw-watcher-web-chrome_~Work')
 })
 
 test('any profile name gives a URL-safe id, and different names differ', async () => {
     const { getBucketId } = setup({ hostname: 'pc' })
     assert.equal(
         await getBucketId('Kund Å 1.2'),
-        'aw-watcher-web-chrome_pc_Kund Å 1.2',
+        'aw-watcher-web-chrome_pc~Kund Å 1.2',
     )
     const names = ['a/b', 'a?b', 'a#b', 'a%b', 'a"b', 'a\\b', 'a~b', '🏠', '🏢']
     const ids = await Promise.all(names.map((name) => getBucketId(name)))
     assert.equal(new Set(ids).size, names.length)
     for (const id of ids) assert.doesNotMatch(id, /[/?#%"\\]/)
+})
+
+test('a named profile never shares a bucket with another hostname', async () => {
+    const named = setup({ hostname: 'pc' })
+    const otherHost = setup({ hostname: 'pc_Work' })
+    const noHost = setup({})
+    const ids = await Promise.all([
+        named.getBucketId('Work'),
+        otherHost.getBucketId(),
+        noHost.getBucketId('pc_Work'),
+    ])
+    assert.equal(new Set(ids).size, 3)
 })

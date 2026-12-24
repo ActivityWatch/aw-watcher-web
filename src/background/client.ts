@@ -136,8 +136,13 @@ export const getBucketId = async (profile?: string): Promise<string> => {
   await hostnameLookup
   const browser = await getBrowser()
   const hostname = await getHostname()
-  const parts = [`aw-watcher-web-${browser}`]
-  if (hostname !== undefined) parts.push(hostname)
-  if (profile) parts.push(escapeProfileName(profile))
-  return parts.join('_')
+  if (profile) {
+    // "~" can't be in a hostname, so this never equals another device's bucket id.
+    return `aw-watcher-web-${browser}_${hostname ?? ''}~${escapeProfileName(profile)}`
+  }
+  if (hostname !== undefined) {
+    return `aw-watcher-web-${browser}_${hostname}`
+  } else {
+    return `aw-watcher-web-${browser}`
+  }
 }

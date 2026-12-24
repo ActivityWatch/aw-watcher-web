@@ -460,6 +460,19 @@ test('stripUrlPath still decodes punycode hosts', async () => {
     assert.deepEqual(sentData(), [{ ...BASE, url: 'https://bücher.example/' }])
 })
 
+test('turning stripUrlPath on also strips the page that was open before', async () => {
+    useTab(makeTab({ url: 'https://example.com/a?b=c#d' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    client.sent.length = 0
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ id: 2, url: 'https://other.example/x?y=z#w' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(
+        sentData().map(({ url }) => url),
+        ['https://example.com/', 'https://other.example/'],
+    )
+})
+
 test('full URL is kept when stripUrlPath is off', async () => {
     useTab(makeTab({ url: 'https://example.com/a?q=1' }))
     await heartbeat.sendInitialHeartbeat(CLIENT)

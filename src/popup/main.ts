@@ -19,7 +19,9 @@ import {
   isSharedBucketActive,
   getApiKey,
   getShowDomainTime,
+  getSyncErrorStatus,
 } from '../storage'
+import { connectionHint } from './connectionHint'
 import { createSettingsOpener } from './settings'
 
 function setConnected(connected: boolean | undefined) {
@@ -29,6 +31,18 @@ function setConnected(connected: boolean | undefined) {
   if (!connectedIcon) throw Error('Connected icon is not defined')
   connectedIcon.innerHTML = connectedCharacter
   connectedIcon.style.setProperty('color', connectedColor)
+}
+
+async function setConnectionHint(connected: boolean | undefined) {
+  const hint = document.getElementById('status-connection-hint')
+  if (!hint) throw Error('Connection hint is not defined')
+  const [baseUrl, status] = await Promise.all([
+    getBaseUrl(),
+    getSyncErrorStatus(),
+  ])
+  const text = connectionHint(baseUrl, connected, status)
+  hint.textContent = text ?? ''
+  hint.hidden = text === undefined
 }
 
 function setSyncDate(date: string | undefined) {
@@ -76,7 +90,11 @@ async function renderStatus() {
 
   // Connected
   setConnected(syncStatus.success)
-  watchSyncSuccess(setConnected)
+  setConnectionHint(syncStatus.success)
+  watchSyncSuccess((success) => {
+    setConnected(success)
+    setConnectionHint(success)
+  })
 
   // Last sync
   setSyncDate(syncStatus.date)

@@ -90,7 +90,7 @@ async function profile(name) {
 }
 
 function fakeServer(t) {
-    const server = { events: [], down: false }
+    const server = { events: [], down: false, answersAfter: 0 }
     t.mock.method(globalThis, 'fetch', async (url, { body }) => {
         if (server.down) return new Response('', { status: 503 })
         const { events } = server
@@ -108,6 +108,7 @@ function fakeServer(t) {
         ) {
             last.duration = Math.max(last.duration, sinceStart)
         } else events.push({ timestamp, data, duration: 0 })
+        t.mock.timers.tick(server.answersAfter)
         return Response.json(events.at(-1))
     })
     return server
@@ -233,6 +234,21 @@ test('a page that changes twice within a millisecond is not another profile', as
         await a.alarm({ name: 'heartbeat' })
         t.mock.timers.tick(5000)
     }
+    assert.equal(await a.warns(), false)
+    assert.equal(await a.storage.getSharedBucket(), undefined)
+})
+
+test('a slow server is not another profile', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    server.answersAfter = 15_000
+    // 85 s from one heartbeat to the next, but only 70 s after the answer. The
+    // server allows 80 s, so each one rightly starts a new event.
+    for (let i = 0; i < 5; i++) {
+        await a.alarm({ name: 'heartbeat' })
+        t.mock.timers.tick(70_000)
+    }
+    assert.equal(server.events.length, 5)
     assert.equal(await a.warns(), false)
     assert.equal(await a.storage.getSharedBucket(), undefined)
 })

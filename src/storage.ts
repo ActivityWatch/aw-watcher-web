@@ -35,11 +35,13 @@ function waitForKey<T>(key: string, desiredValue: T) {
   })
 }
 
-type SyncStatus = { success?: boolean; date?: string }
+// `date` is when the last answer came, `heartbeat` the time that the last
+// delivered heartbeat was stamped with. A slow server sets them apart.
+type SyncStatus = { success?: boolean; date?: string; heartbeat?: string }
 export const getSyncStatus = (): Promise<SyncStatus> =>
   browser.storage.local
-    .get(['lastSyncSuccess', 'lastSuccessfulSync'])
-    .then(({ lastSyncSuccess, lastSuccessfulSync }) => ({
+    .get(['lastSyncSuccess', 'lastSuccessfulSync', 'lastHeartbeat'])
+    .then(({ lastSyncSuccess, lastSuccessfulSync, lastHeartbeat }) => ({
       success:
         lastSyncSuccess === undefined
           ? lastSyncSuccess
@@ -48,14 +50,20 @@ export const getSyncStatus = (): Promise<SyncStatus> =>
         lastSuccessfulSync === undefined
           ? lastSuccessfulSync
           : String(lastSuccessfulSync),
+      heartbeat:
+        lastHeartbeat === undefined ? lastHeartbeat : String(lastHeartbeat),
     }))
 // Use a new key: legacy `lastSync` includes failed attempts and cannot reliably
 // tell us when data last reached the server. After upgrading, the date stays
 // unknown until a successful send; subsequent failures leave that date alone.
-export const setSyncStatus = (lastSyncSuccess: boolean) =>
+export const setSyncStatus = (lastSyncSuccess: boolean, heartbeat?: Date) =>
   browser.storage.local.set(
     lastSyncSuccess
-      ? { lastSyncSuccess, lastSuccessfulSync: new Date().toISOString() }
+      ? {
+          lastSyncSuccess,
+          lastSuccessfulSync: new Date().toISOString(),
+          ...(heartbeat && { lastHeartbeat: heartbeat.toISOString() }),
+        }
       : { lastSyncSuccess },
   )
 export const watchSyncSuccess = (

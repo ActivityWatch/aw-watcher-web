@@ -127,17 +127,20 @@ console.debug('Creating alarms and tab listeners')
 browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
+// The listeners wait for the server themselves, after they have noted what the
+// event was about: waiting here would let a page seen while paused be sent once
+// tracking resumes. Consent is settled first, so the pause is already in effect.
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await Promise.all([ensureClientReady(), consentReady, titlesReady])
-  return heartbeatAlarmListener(client)(alarm)
+  await Promise.all([consentReady, titlesReady])
+  return heartbeatAlarmListener(client, ensureClientReady)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await Promise.all([ensureClientReady(), consentReady, titlesReady])
-  return tabActivatedListener(client)(activeInfo)
+  await Promise.all([consentReady, titlesReady])
+  return tabActivatedListener(client, ensureClientReady)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await Promise.all([ensureClientReady(), consentReady, titlesReady])
-  return tabUpdatedListener(client)(tabId, changeInfo, tab)
+  await Promise.all([consentReady, titlesReady])
+  return tabUpdatedListener(client, ensureClientReady)(tabId, changeInfo, tab)
 })
 browser.tabs.onRemoved.addListener(async (tabId) => {
   await ready

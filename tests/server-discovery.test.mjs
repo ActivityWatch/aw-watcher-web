@@ -131,6 +131,7 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
             },
             './consent': {},
             '../storage': {
+                async getBaseUrl() {},
                 async setBaseUrl() {},
                 waitForEnabled: () => new Promise(() => {}),
             },
@@ -149,4 +150,76 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
     now += 30_000
     await onTabEvent() // found: no more searches
     assert.equal(searches, 2)
+})
+
+test('a server switch by discovery drops the heartbeat of the old server', async () => {
+    const event = { addListener() {} }
+    let stored = 'http://localhost:5611'
+    const removed = []
+    let onTabEvent
+    const listener = (_client, ready) => {
+        onTabEvent = ready
+    }
+    let now = 1_000_000
+    let found = 'http://localhost:5600'
+    const client = {}
+    loadSource(
+        'background/main.ts',
+        {
+            'webextension-polyfill': {
+                runtime: {
+                    onInstalled: event,
+                    onStartup: event,
+                    onMessage: event,
+                    getURL: (path) => path,
+                },
+                alarms: { create() {}, onAlarm: event },
+                tabs: { onActivated: event, onUpdated: event },
+                storage: {
+                    managed: {},
+                    local: {
+                        async remove(key) {
+                            removed.push(key)
+                        },
+                    },
+                },
+            },
+            '../config': {
+                heartbeat: { alarmName: 'a', intervalInSeconds: 60 },
+            },
+            './heartbeat': {
+                heartbeatAlarmListener: listener,
+                tabActivatedListener: listener,
+                tabUpdatedListener: listener,
+                async sendInitialHeartbeat() {},
+            },
+            './client': {
+                getClient: () => client,
+                async loadClientSettings(c) {
+                    c.baseURL = found
+                    return { url: found, source: 'unresolved' }
+                },
+            },
+            './consent': {},
+            '../storage': {
+                getBaseUrl: async () => stored,
+                async setBaseUrl(url) {
+                    stored = url
+                },
+                waitForEnabled: () => new Promise(() => {}),
+            },
+        },
+        { Date: { now: () => now } },
+    )
+    await onTabEvent() // startup: last life used 5611, this one falls back to 5600
+    assert.deepEqual(removed, ['heartbeatData'])
+
+    now += 30_000
+    await onTabEvent() // same server again: the heartbeat stays
+    assert.deepEqual(removed, ['heartbeatData'])
+
+    now += 30_000
+    found = 'http://localhost:5611'
+    await onTabEvent() // discovery found aw-tauri on its fallback port
+    assert.deepEqual(removed, ['heartbeatData', 'heartbeatData'])
 })

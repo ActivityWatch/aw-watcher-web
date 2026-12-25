@@ -14,6 +14,7 @@ import {
 } from './client'
 import { getIsConsentRequired, installAction } from './consent'
 import {
+  getBaseUrl,
   getConsentStatus,
   getHostname,
   setBaseUrl,
@@ -63,6 +64,12 @@ function ensureClientReady(): Promise<void> {
     .then(async (result) => {
       serverResolved = result.source !== 'unresolved'
       nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
+      // The last heartbeat belongs to the server it went to. Drop it when discovery
+      // switches servers, as the settings page does, so heartbeat() doesn't replay a
+      // stale page into the new one.
+      if ((await getBaseUrl()) !== client.baseURL) {
+        await browser.storage.local.remove('heartbeatData')
+      }
       await setBaseUrl(client.baseURL)
     })
     .finally(() => {

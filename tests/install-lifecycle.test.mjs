@@ -124,7 +124,9 @@ function startBackground({
         },
         './client': {
             getClient: () => ({ baseURL: 'http://synthetic.invalid' }),
-            async loadClientSettings() {},
+            async loadClientSettings() {
+                return { url: 'http://synthetic.invalid', source: 'default' }
+            },
             async detectHostname() {
                 return 'synthetic-host'
             },

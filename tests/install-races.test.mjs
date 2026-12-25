@@ -141,6 +141,12 @@ async function installAndSendInitialHeartbeat(getInfo) {
             getBrowser: async () => 'chrome',
             logHttpError() {},
         },
+        './serverUrl': {
+            discoverServerBaseUrl: async () => ({
+                url: 'http://synthetic.invalid',
+                source: 'default',
+            }),
+        },
         '../storage': storage,
     })
     const bucketIds = []

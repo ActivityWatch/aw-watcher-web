@@ -31,14 +31,7 @@ export const loadClientSettings = async (
   )
   client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
-  // Never send a stored API key to an unauthenticated discovered fallback port:
-  // on a shared machine another user could listen on a fallback port and
-  // answer /api/0/info. Explicit ports and the default port keep the key.
-  if (result.source === 'discovered') {
-    client.token = undefined
-  } else {
-    await loadApiKey(client)
-  }
+  await loadApiKey(client)
   return result
 }
 

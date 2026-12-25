@@ -100,13 +100,15 @@ async function checkSharedBucket(
   pulsetime: number,
   previous: Awaited<ReturnType<typeof getSyncStatus>>,
 ) {
-  if (stored.timestamp.getTime() < sentAt.getTime() || !previous.date) return
+  if (stored.timestamp.getTime() < sentAt.getTime() || !previous.heartbeat)
+    return
   // Our last heartbeat never arrived, so there was nothing to extend.
   if (previous.success === false) return
   // After a pause or a restart, a new event is what should happen. And a page
   // that changes its address and then its title within a moment starts an event
   // that has no length yet, so there is nothing to extend either.
-  const silence = sentAt.getTime() - new Date(previous.date).getTime()
+  // Like the server, compare the times of the heartbeats, not of the answers.
+  const silence = sentAt.getTime() - new Date(previous.heartbeat).getTime()
   if (silence < 1000 || silence > pulsetime * 1000) return
 
   const { firstWarning } = await addSharedBucketSighting(sentAt)
@@ -156,7 +158,7 @@ export async function sendHeartbeat(
           'Connection to ActivityWatch server established again',
         )
       }
-      setSyncStatus(true)
+      setSyncStatus(true, timestamp)
     })
     .catch((err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that

@@ -56,40 +56,6 @@ export async function isActivityWatch(
   }
 }
 
-/**
- * True if this server answers 401 without an API key, false if it does not ask for one,
- * undefined if it did not answer. A server on a fallback port only gets the stored key
- * after it asked: another OS user's server without authentication must not receive it.
- *
- * `/api/0/info` is public even when a key is set, so ask with a heartbeat. The empty body
- * is rejected before anything is stored, and it is an endpoint aw-server-rust lets
- * Firefox extensions use.
- */
-export async function requiresApiKey(
-  baseUrl: string,
-  fetchImpl: FetchLike,
-  timeoutMs = 750,
-): Promise<boolean | undefined> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetchImpl(
-      `${baseUrl}/api/0/buckets/aw-watcher-web-auth-check/heartbeat?pulsetime=0`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-        signal: controller.signal,
-      },
-    )
-    return response.status === 401
-  } catch {
-    return undefined
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 export type ServerUrlSource =
   | 'configured'
   | 'default'
@@ -108,7 +74,7 @@ export interface ServerDiscoveryResult {
  *
  * Returns both the URL and how it was chosen so callers can:
  * - retry discovery later when `source === 'unresolved'` (browser started before aw-tauri)
- * - check that a `'discovered'` server asks for an API key before sending the stored one
+ * - withhold the stored API key from a `'discovered'` server
  */
 export async function discoverServerBaseUrl(
   port: unknown,

@@ -39,8 +39,8 @@ function loadSource(path, mocks, globals = {}) {
 
 const info = { hostname: 'h', version: 'v0.14.5', testing: false }
 
-/** Settings loaded with key 'secret' stored; `servers` maps a port to its status
- *  for a request without a key (`Error` = gone after the info request). */
+/** Settings loaded with key 'secret' stored; `servers` maps a port to the status
+ *  it answers anything but `/api/0/info` with. */
 async function settingsWith(servers) {
     const keysSent = []
     const fetch = async (url, init) => {
@@ -49,7 +49,6 @@ async function settingsWith(servers) {
         if (JSON.stringify(init).includes('secret')) keysSent.push(port)
         if (pathname === '/api/0/info')
             return { ok: true, status: 200, json: async () => info }
-        if (servers[port] instanceof Error) throw servers[port]
         return { ok: false, status: servers[port], json: async () => ({}) }
     }
     const { loadClientSettings } = loadSource(
@@ -73,27 +72,15 @@ async function settingsWith(servers) {
     return { source, url: client.baseURL, token: client.token }
 }
 
-test('a discovered server that asks for a key gets the stored one', async () => {
-    assert.deepEqual(await settingsWith({ 5611: 401 }), {
-        source: 'discovered',
-        url: 'http://127.0.0.1:5611',
-        token: 'secret',
+for (const status of [401, 422]) {
+    test(`a discovered server never gets the stored key (answers ${status} without one)`, async () => {
+        assert.deepEqual(await settingsWith({ 5611: status }), {
+            source: 'discovered',
+            url: 'http://127.0.0.1:5611',
+            token: undefined,
+        })
     })
-})
-
-test('a discovered server without authentication never sees the stored key', async () => {
-    assert.deepEqual(await settingsWith({ 5611: 422 }), {
-        source: 'discovered',
-        url: 'http://127.0.0.1:5611',
-        token: undefined,
-    })
-})
-
-test('a discovered server that is gone again is looked for later', async () => {
-    const found = await settingsWith({ 5611: new Error('ECONNRESET') })
-    assert.equal(found.source, 'unresolved')
-    assert.equal(found.url, 'http://127.0.0.1:5600')
-})
+}
 
 test('the server on the default port gets the stored key as before', async () => {
     assert.deepEqual(await settingsWith({ 5600: 401 }), {

@@ -5,8 +5,6 @@ import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
 import {
   discoverServerBaseUrl,
-  requiresApiKey,
-  serverBaseUrl,
   type FetchLike,
   type ServerDiscoveryResult,
 } from './serverUrl'
@@ -29,20 +27,15 @@ export const loadClientSettings = async (
 ): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
   let apiKey = await getApiKey()
-  let result = await discoverServerBaseUrl(
+  const result = await discoverServerBaseUrl(
     port,
     config.isDevelopment,
     localFetch,
   )
-  if (apiKey && result.source === 'discovered') {
-    const required = await requiresApiKey(result.url, localFetch)
-    if (required === undefined) {
-      // It went away between the two requests: look again later.
-      result = { url: serverBaseUrl(undefined, false), source: 'unresolved' }
-    } else if (!required) {
-      apiKey = undefined
-    }
-  }
+  // A server found on a fallback port is whoever bound that port first, and
+  // nothing it answers can prove it holds this key, so it never gets the key.
+  // To send the key to a server on a fallback port, set that port in settings.
+  if (result.source === 'discovered') apiKey = undefined
   client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
   client.token = apiKey

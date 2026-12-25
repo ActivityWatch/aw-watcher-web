@@ -402,3 +402,30 @@ for (const kind of ['alarm', 'activation', 'update']) {
         )
     })
 }
+
+test('a page seen while paused is not sent when tracking resumes during server discovery', async () => {
+    const tab = makeTab({ id: 1 })
+    browser.state.tabs = [tab]
+    browser.state.activeTabId = 1
+    client.sent.length = 0
+    let serverFound
+    const ready = () => new Promise((resolve) => (serverFound = resolve))
+    const listener = heartbeat.tabUpdatedListener(CLIENT, ready)
+
+    storage.state.enabled = false
+    const whilePaused = listener(1, { url: tab.url }, tab)
+    await new Promise((resolve) => setImmediate(resolve))
+    storage.state.enabled = true
+    serverFound?.()
+    await whilePaused
+    assert.equal(client.sent.length, 0)
+
+    // An event from after resuming still waits for the server and is sent.
+    serverFound = undefined
+    const resumed = listener(1, { url: tab.url }, tab)
+    while (!serverFound) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(client.sent.length, 0)
+    serverFound()
+    await resumed
+    assert.equal(client.sent.length, 1)
+})

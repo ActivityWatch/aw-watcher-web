@@ -94,6 +94,9 @@ function startBackground({
                     removeListener: (listener) =>
                         storageListeners.delete(listener),
                 },
+                async remove(keys) {
+                    for (const key of [keys].flat()) delete state[key]
+                },
             },
         },
         tabs: {

@@ -3,7 +3,13 @@ import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { discoverServerBaseUrl, type ServerDiscoveryResult } from './serverUrl'
+import {
+  discoverServerBaseUrl,
+  requiresApiKey,
+  serverBaseUrl,
+  type FetchLike,
+  type ServerDiscoveryResult,
+} from './serverUrl'
 import {
   getApiKey,
   getHostname,
@@ -15,23 +21,31 @@ import {
 export const getClient = () =>
   new AWClient('aw-client-web', { testing: config.isDevelopment })
 
-export const loadApiKey = async (client: AWClient) => {
-  client.token = await getApiKey()
-}
+const localFetch: FetchLike = (url, init) => fetch(url, init)
 
 /** Apply stored settings (API key, server port) before the client is used. */
 export const loadClientSettings = async (
   client: AWClient,
 ): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
-  const result = await discoverServerBaseUrl(
+  let apiKey = await getApiKey()
+  let result = await discoverServerBaseUrl(
     port,
     config.isDevelopment,
-    (url, init) => fetch(url, init),
+    localFetch,
   )
+  if (apiKey && result.source === 'discovered') {
+    const required = await requiresApiKey(result.url, localFetch)
+    if (required === undefined) {
+      // It went away between the two requests: look again later.
+      result = { url: serverBaseUrl(undefined, false), source: 'unresolved' }
+    } else if (!required) {
+      apiKey = undefined
+    }
+  }
   client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
-  await loadApiKey(client)
+  client.token = apiKey
   return result
 }
 

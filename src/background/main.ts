@@ -45,6 +45,10 @@ console.debug('Creating client')
 const client = getClient()
 let serverResolved = false
 let discoveryInFlight: Promise<void> | null = null
+// Tab events come many times per page load. While no server answers, look for one at
+// most this often, so they don't each wait for (and send) six probes.
+const DISCOVERY_RETRY_MS = 30_000
+let nextDiscoveryAt = 0
 
 /**
  * Resolve the server URL and load settings. If no server answered at startup
@@ -54,9 +58,11 @@ let discoveryInFlight: Promise<void> | null = null
 function ensureClientReady(): Promise<void> {
   if (serverResolved) return Promise.resolve()
   if (discoveryInFlight) return discoveryInFlight
+  if (Date.now() < nextDiscoveryAt) return Promise.resolve()
   discoveryInFlight = loadClientSettings(client)
     .then(async (result) => {
       serverResolved = result.source !== 'unresolved'
+      nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
       await setBaseUrl(client.baseURL)
     })
     .finally(() => {

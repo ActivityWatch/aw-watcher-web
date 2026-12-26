@@ -82,6 +82,7 @@ test('legacy failed-attempt timestamps stay unknown until a new success', async 
     assert.deepEqual(await storage.getSyncStatus(), {
         success: false,
         date: undefined,
+        heartbeat: undefined,
     })
     await storage.setSyncStatus(false)
     assert.equal((await storage.getSyncStatus()).date, undefined)

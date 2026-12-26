@@ -225,6 +225,7 @@ async function heartbeat(
       new Date(now.getTime() - 1),
       previousData,
       config.heartbeat.intervalInSeconds + 20,
+      true,
     )
   }
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
@@ -236,6 +237,7 @@ async function heartbeat(
     previousData === null || previousExcluded
       ? 0
       : config.heartbeat.intervalInSeconds + 20,
+    deepEqual(previousData, data),
   )
   await setHeartbeatData(data)
 }

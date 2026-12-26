@@ -35,6 +35,7 @@ export const state = {
   browserNameUserSelected: false,
 }
 export const getApiKey = async () => undefined
+export const addSharedBucketSighting = async () => ({ firstWarning: false })
 export const getServerPort = async () => undefined
 export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })

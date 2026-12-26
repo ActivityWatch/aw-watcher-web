@@ -1,4 +1,4 @@
-// Regression tests for optional Chromium tab-group metadata (tab_group and
+// Regression tests for optional tab-group metadata (tab_group and
 // tab_group_color). Production sources under src/background are transpiled with
 // TypeScript into a temporary directory and run unmodified; only the browser,
 // storage, client, config and aw-client modules are replaced with in-memory stubs.
@@ -226,6 +226,16 @@ beforeEach(() => {
 afterEach(() => {
     mock.restoreAll()
     delete globalThis.chrome
+    delete globalThis.browser
+})
+
+// Firefox (Manifest V2) has both globals; only "browser" returns promises.
+test('Firefox tabs send their group, read through browser.tabGroups', async () => {
+    globalThis.browser = globalThis.chrome
+    installChromeTabGroups(() => undefined)
+    useTab(makeTab({ groupId: 7 }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData().at(-1), { ...BASE, ...WORK })
 })
 
 test('getTabGroup resolves title and color through chrome.tabGroups', async () => {

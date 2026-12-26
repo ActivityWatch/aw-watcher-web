@@ -10,10 +10,10 @@ audible state, and incognito state. Without it, ActivityWatch can usually only
 see the browser window title from desktop window watchers.
 
 Grouped tabs can include optional `tab_group` (the group name, including an empty
-name) and `tab_group_color` fields. This needs the `tabGroups` permission, which
-the extension does not currently request, so no browser records them today: Chrome
-turns an installed extension off when an update adds that permission, until the
-user accepts it. Ungrouped tabs and browsers without that API omit both fields. Group names and colors are sampled with each heartbeat, so renaming a
+name) and `tab_group_color` fields. Only Firefox 139 and later records them today.
+Chrome turns an installed extension off when an update adds the `tabGroups`
+permission, until the user accepts it, so the extension doesn't request it there.
+Ungrouped tabs and browsers without that API omit both fields. Group names and colors are sampled with each heartbeat, so renaming a
 group appears by the next normal heartbeat; moving a tab between groups also
 triggers an update. As with tab titles and URLs, group names may contain sensitive
 information and are recorded in your local ActivityWatch data. These fields capture

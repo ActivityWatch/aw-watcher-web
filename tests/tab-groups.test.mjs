@@ -529,3 +529,282 @@ test('sanitizeUrl collapses host-less URLs to their scheme', () => {
     assert.equal(sanitizeUrl('file:///home/me/secret.pdf'), 'file:')
     assert.equal(sanitizeUrl('not a url'), 'not a url')
 })
+
+// Title-only updates (#304). Live-updating titles (price tickers, timers, unread
+// counters) change every second or two; each change used to split the event.
+// Distinct tab ids keep the module-level throttle state from leaking across tests.
+test('rapid title-only updates on one URL send one heartbeat per interval', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T00:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 304, title: 'BTC 48,158.0' }))
+    for (const price of ['48,158.0', '48,157.9', '48,158.3', '48,157.2']) {
+        tab.title = `BTC ${price}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            tab.id,
+            { title: tab.title },
+            tab,
+        )
+        t.mock.timers.tick(1500)
+    }
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['BTC 48,158.0'],
+    )
+
+    t.mock.timers.tick(60_000)
+    tab.title = 'BTC 48,160.1'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['BTC 48,158.0', 'BTC 48,158.0', 'BTC 48,160.1'],
+    )
+})
+
+test('a URL change is not throttled by a recent title-only update', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T01:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 305, title: 'Ticker 1' }))
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    t.mock.timers.tick(1000)
+    tab.url = 'https://example.com/next'
+    tab.title = 'Next'
+    await heartbeat.tabUpdatedListener(CLIENT)(tab.id, { url: tab.url }, tab)
+    t.mock.timers.tick(1000)
+    tab.title = 'Next page'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        tab.id,
+        { title: tab.title },
+        tab,
+    )
+    assert.deepEqual(
+        sentData().map((data) => [data.url, data.title]),
+        [
+            ['https://example.com/', 'Ticker 1'],
+            ['https://example.com/', 'Ticker 1'],
+            ['https://example.com/next', 'Next'],
+            ['https://example.com/next', 'Next'],
+            ['https://example.com/next', 'Next page'],
+        ],
+    )
+})
+
+test('a background tab with a live title does not reset the active tab throttle', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T02:00:00Z'),
+    })
+    const active = makeTab({ id: 306, title: 'Active 1' })
+    const background = makeTab({
+        id: 307,
+        url: 'https://example.org/',
+        title: 'BG 1',
+    })
+    browser.state.tabs = [active, background]
+    browser.state.activeTabId = active.id
+    for (const n of [1, 2, 3]) {
+        background.title = `BG ${n}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            background.id,
+            { title: background.title },
+            background,
+        )
+        active.title = `Active ${n}`
+        await heartbeat.tabUpdatedListener(CLIENT)(
+            active.id,
+            { title: active.title },
+            active,
+        )
+        t.mock.timers.tick(1500)
+    }
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Active 1'],
+    )
+})
+
+test('a background title update does not suppress the first change after activation', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T02:30:00Z'),
+    })
+    const active = makeTab({ id: 310, title: 'Active' })
+    const background = makeTab({
+        id: 311,
+        url: 'https://mail.example.com/',
+        title: 'Mail (3)',
+    })
+    browser.state.tabs = [active, background]
+    browser.state.activeTabId = active.id
+
+    // Dropped for a background tab: must not open a throttle window.
+    background.title = 'Mail (4)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(sentData(), [])
+
+    // Activation sends the current title, so the next change is a real one.
+    browser.state.activeTabId = background.id
+    await heartbeat.tabActivatedListener(CLIENT)({
+        tabId: background.id,
+        windowId: 1,
+    })
+    t.mock.timers.tick(1000)
+    background.title = 'Mail (0)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Mail (4)', 'Mail (4)', 'Mail (0)'],
+    )
+
+    // Throttling still applies once the titles of the activation have settled.
+    t.mock.timers.tick(5000)
+    background.title = 'Mail (1)'
+    await heartbeat.tabUpdatedListener(CLIENT)(
+        background.id,
+        { title: background.title },
+        background,
+    )
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Mail (4)', 'Mail (4)', 'Mail (0)'],
+    )
+})
+
+for (const kind of ['URL', 'group']) {
+    test(`a ${kind} change resets the title throttle when returning to the same URL`, async (t) => {
+        t.mock.timers.enable({
+            apis: ['Date'],
+            now: Date.parse('2026-12-14T03:00:00Z'),
+        })
+        const tab = useTab(
+            makeTab({
+                id: kind === 'URL' ? 308 : 309,
+                title: 'Ticker 1',
+            }),
+        )
+        const update = heartbeat.tabUpdatedListener(CLIENT)
+        await update(tab.id, { title: tab.title }, tab)
+
+        t.mock.timers.tick(5000)
+        if (kind === 'URL') {
+            tab.url = 'https://example.com/next'
+            tab.title = 'Next page'
+            await update(tab.id, { url: tab.url }, tab)
+            t.mock.timers.tick(5000)
+            tab.url = BASE.url
+            await update(tab.id, { url: tab.url }, tab)
+        } else {
+            tab.groupId = 7
+            await update(tab.id, { groupId: tab.groupId }, tab)
+        }
+        const sendsBeforeTitle = client.sent.length
+
+        t.mock.timers.tick(1000)
+        tab.title = 'Real page title'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, sendsBeforeTitle + 2)
+        assert.equal(sentData().at(-1).title, 'Real page title')
+        assert.equal(sentData().at(-1).url, BASE.url)
+        assert.equal(
+            sentData().at(-1).tab_group,
+            kind === 'group' ? 'Work' : undefined,
+        )
+
+        // Resetting the window must not disable title throttling after the load.
+        t.mock.timers.tick(5000)
+        tab.title = 'Real page title (1)'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, sendsBeforeTitle + 2)
+    })
+}
+
+// Pages often set their title in stages while they load. Those titles are sent
+// at once; a title that keeps changing after that is sampled by the alarm.
+test('titles set while a page loads are sent at once, later churn is sampled', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T04:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 312, title: 'Old page' }))
+    const update = heartbeat.tabUpdatedListener(CLIENT)
+    tab.url = 'https://example.com/video'
+    await update(tab.id, { url: tab.url }, tab)
+
+    t.mock.timers.tick(200)
+    tab.title = 'YouTube'
+    await update(tab.id, { title: tab.title }, tab)
+    t.mock.timers.tick(600)
+    tab.title = 'Video name - YouTube'
+    await update(tab.id, { title: tab.title }, tab)
+    // A visit that ends here keeps the video's name, not the placeholder.
+    assert.equal(sentData().at(-1).title, 'Video name - YouTube')
+
+    // Once the page has loaded, a title that goes on changing is held back.
+    t.mock.timers.tick(5_000)
+    const sendsAfterLoad = client.sent.length
+    for (const count of [1, 2, 3]) {
+        t.mock.timers.tick(1_000)
+        tab.title = `(${count}) Video name - YouTube`
+        await update(tab.id, { title: tab.title }, tab)
+    }
+    assert.equal(client.sent.length, sendsAfterLoad)
+
+    // The alarm must read the live tab, not the last title-only snapshot.
+    t.mock.timers.tick(51_200)
+    await heartbeat.heartbeatAlarmListener(CLIENT)({ name: 'heartbeat' })
+    assert.equal(client.sent.length, sendsAfterLoad + 2)
+    assert.equal(sentData().at(-1).title, '(3) Video name - YouTube')
+    assert.equal(sentData().at(-1).url, tab.url)
+    assert.equal(client.sent.at(-1).timestamp.getTime(), Date.now())
+})
+
+test('sound on a page with a ticking title is sent at once and does not free the title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-24T03:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 311, title: '0:01', audible: false }))
+    const update = heartbeat.tabUpdatedListener(CLIENT)
+    await update(tab.id, { title: tab.title }, tab)
+    client.sent.length = 0
+
+    t.mock.timers.tick(6000)
+    tab.title = '0:07'
+    await update(tab.id, { title: tab.title }, tab)
+    assert.equal(client.sent.length, 0, 'the title alone waits')
+
+    t.mock.timers.tick(1000)
+    tab.audible = true
+    await update(tab.id, { audible: true }, tab)
+    assert.deepEqual(
+        sentData().map((data) => [data.title, data.audible]),
+        [
+            ['0:01', false],
+            ['0:07', true],
+        ],
+    )
+
+    t.mock.timers.tick(1000)
+    tab.title = '0:09'
+    await update(tab.id, { title: tab.title }, tab)
+    assert.equal(client.sent.length, 2, 'the title still waits')
+})

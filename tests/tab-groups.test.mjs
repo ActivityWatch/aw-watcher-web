@@ -47,6 +47,7 @@ export const state = {
 }
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
+export const getReferrerEnabled = async () => false
 export const getStripUrlPath = async () => state.stripUrlPath
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {

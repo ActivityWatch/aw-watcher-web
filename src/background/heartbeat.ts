@@ -3,6 +3,7 @@ import {
   getActiveWindowTab,
   getTab,
   getTabGroup,
+  getTabReferrer,
   getTabs,
   sanitizeUrl,
 } from './helpers'
@@ -14,6 +15,7 @@ import {
   getEnabled,
   getHeartbeatData,
   getProfileName,
+  getReferrerEnabled,
   setHeartbeatData,
 } from '../storage'
 import deepEqual from 'deep-equal'
@@ -64,7 +66,7 @@ type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 // Chromium tab group id; -1 or undefined when the tab is not in a group.
 type HeartbeatTab = Pick<
   browser.Tabs.Tab,
-  'url' | 'title' | 'audible' | 'incognito'
+  'id' | 'url' | 'title' | 'audible' | 'incognito'
 > & { groupId?: number }
 
 async function heartbeat(
@@ -93,7 +95,7 @@ async function heartbeat(
   // full Tab object (which includes favIconUrl — a potentially large base64
   // data URI).  Over thousands of heartbeats the retained Tab references
   // cause unbounded memory growth (see #222).
-  const { url, title, audible, incognito, groupId } = tab
+  const { id, url, title, audible, incognito, groupId } = tab
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
     url: decodeURL(stripUrlPath ? sanitizeUrl(url) : url),
@@ -106,6 +108,14 @@ async function heartbeat(
   // nothing to event size.
   const profile = await getProfileName()
   if (profile) data.profile = profile
+  // Opt-in, and only set when the page has a referrer. document.referrer is
+  // fixed for the lifetime of a document, so it does not split events.
+  if (id !== undefined && (await getReferrerEnabled())) {
+    const referrer = await getTabReferrer(id, url)
+    if (referrer) {
+      data.referrer = decodeURL(stripUrlPath ? sanitizeUrl(referrer) : referrer)
+    }
+  }
   // Likewise only set when the tab is in a Chromium tab group. Runs inside the
   // heartbeat queue, so the lookup cannot reorder sends.
   const group = await getTabGroup(groupId)
@@ -116,6 +126,11 @@ async function heartbeat(
   const previousData = await getHeartbeatData()
   if (previousData && stripUrlPath) {
     previousData.url = decodeURL(sanitizeUrl(previousData.url as string))
+    if (previousData.referrer) {
+      previousData.referrer = decodeURL(
+        sanitizeUrl(previousData.referrer as string),
+      )
+    }
   }
   if (previousData && !deepEqual(previousData, data)) {
     console.debug(
@@ -147,6 +162,7 @@ let heartbeatQueue: Promise<void> = Promise.resolve()
 
 function snapshotTab(tab: TabWithGroup): HeartbeatTab {
   return {
+    id: tab.id,
     url: tab.url,
     title: tab.title,
     audible: tab.audible,

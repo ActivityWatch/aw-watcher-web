@@ -9,6 +9,8 @@ import {
   setApiKey,
   getProfileName,
   setProfileName,
+  getReferrerEnabled,
+  setReferrerEnabled,
   getStripUrlPath,
   setStripUrlPath,
   getServerPort,
@@ -16,7 +18,11 @@ import {
 } from '../storage'
 import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
 import config from '../config'
-import { detectBrowser, getBrowser } from '../background/helpers'
+import {
+  detectBrowser,
+  getBrowser,
+  getReferrerPermissions,
+} from '../background/helpers'
 
 let optionsReady = false
 
@@ -66,6 +72,9 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     document.querySelector<HTMLInputElement>('#profileName')
   const profileName = profileNameInput?.value ?? ''
 
+  const referrerInput =
+    document.querySelector<HTMLInputElement>('#referrerEnabled')
+  const referrerEnabled = referrerInput?.checked ?? false
   const stripUrlPathInput =
     document.querySelector<HTMLInputElement>('#stripUrlPath')
   const stripUrlPath = stripUrlPathInput?.checked ?? false
@@ -84,6 +93,16 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     await setBrowserNameUserSelected(true)
     await setHostname(hostname)
     await setProfileName(profileName)
+    await setReferrerEnabled(referrerEnabled)
+    if (!referrerEnabled) {
+      // Drop the optional permission again so the extension keeps only what
+      // it uses. Ignore failures: the setting alone already disables it.
+      await browser.permissions
+        ?.remove(getReferrerPermissions())
+        .catch((error) =>
+          console.debug('Could not remove referrer permission:', error),
+        )
+    }
     await setStripUrlPath(stripUrlPath)
     // Drop the last heartbeat only when the effective destination changes,
     // not when switching between blank and an explicit default port.
@@ -124,6 +143,22 @@ function toggleCustomBrowserInput(): void {
   }
 }
 
+// permissions.request() must run inside the user gesture, so ask as soon as
+// the checkbox is ticked instead of when the form is saved.
+function onReferrerToggle(e: Event): void {
+  const input = e.target as HTMLInputElement
+  if (!input.checked) return
+  browser.permissions
+    .request(getReferrerPermissions())
+    .then((granted) => {
+      if (!granted) input.checked = false
+    })
+    .catch((error) => {
+      console.error('Failed to request referrer permission:', error)
+      input.checked = false
+    })
+}
+
 async function restoreOptions(): Promise<void> {
   try {
     // Before the first heartbeat nothing is stored yet (on Firefox, until
@@ -161,6 +196,16 @@ async function restoreOptions(): Promise<void> {
       document.querySelector<HTMLInputElement>('#profileName')
     if (profileNameInput && profileName !== undefined) {
       profileNameInput.value = profileName
+    }
+
+    const referrerInput =
+      document.querySelector<HTMLInputElement>('#referrerEnabled')
+    if (referrerInput) {
+      // Show the feature as enabled only while it can actually run; the
+      // permission may have been revoked from the browser's add-on settings.
+      referrerInput.checked =
+        (await getReferrerEnabled()) &&
+        (await browser.permissions.contains(getReferrerPermissions()))
     }
 
     const stripUrlPathInput =
@@ -234,6 +279,9 @@ document.addEventListener('DOMContentLoaded', () => {
 document
   .querySelector('#browser')
   ?.addEventListener('change', toggleCustomBrowserInput)
+document
+  .querySelector('#referrerEnabled')
+  ?.addEventListener('change', onReferrerToggle)
 // A rejected port sets a custom validity error; clear it on edit, or the
 // browser keeps blocking submit before saveOptions can run again.
 document

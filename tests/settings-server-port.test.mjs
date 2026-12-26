@@ -88,7 +88,10 @@ async function savePort(storedPort, input, isDevelopment) {
                 'background/serverUrl.ts',
                 {},
             ),
-            '../background/helpers': { detectBrowser: () => 'firefox' },
+            '../background/helpers': {
+                detectBrowser: () => 'firefox',
+                getBrowser: async () => 'firefox',
+            },
             '../config': { isDevelopment },
         },
         { document },

@@ -11,6 +11,8 @@ import {
   getBrowserName,
   getHostname,
   getProfileName,
+  getSharedBucket,
+  isSharedBucketActive,
 } from '../storage'
 import { createSettingsOpener } from './settings'
 
@@ -28,6 +30,14 @@ function setSyncDate(date: string | undefined) {
   const statusLastSync = document.getElementById('status-last-sync')
   if (!statusLastSync) throw Error('Status last sync is not defined')
   statusLastSync.innerHTML = lastSyncString
+}
+
+async function renderSharedBucketWarning(enabled: boolean) {
+  const warning = document.getElementById('shared-bucket-warning')
+  if (!warning) throw Error('Shared bucket warning is not defined')
+  warning.hidden = !(
+    enabled && isSharedBucketActive(await getSharedBucket(), new Date())
+  )
 }
 
 async function renderStatus() {
@@ -65,6 +75,8 @@ async function renderStatus() {
   // Last sync
   setSyncDate(syncStatus.date)
   watchSyncDate(setSyncDate)
+
+  await renderSharedBucketWarning(enabled)
 
   // Testing
   if (config.isDevelopment) {
@@ -106,6 +118,7 @@ function domListeners() {
   enabledCheckbox.addEventListener('change', async () => {
     const enabled = enabledCheckbox.checked
     setEnabled(enabled)
+    renderSharedBucketWarning(enabled)
   })
 
   const consentButton = document.getElementById('status-consent-btn')!

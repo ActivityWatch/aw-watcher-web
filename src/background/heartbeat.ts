@@ -129,6 +129,111 @@ async function heartbeat(
   await setHeartbeatData(data)
 }
 
+// Bucket type of the video-call tabs (Meet, Teams, Zoom) that are open, in
+// front or not, with or without sound. The active-tab bucket only sees the tab
+// in front, so a call is lost while the user presents another window or reads
+// another tab, and the one speaking hears nothing. Only the address says it is
+// a call, so a tab left open after the call counts until it is closed.
+export const CALL_BUCKET_TYPE = 'web.tab.call'
+
+// A host is this domain or one of its subdomains, never a look-alike such as
+// notzoom.us: the hostname equals it, or ends with a dot and it.
+const isHost = (hostname: string, domain: string): boolean =>
+  hostname === domain || hostname.endsWith('.' + domain)
+
+// Google Meet room (abc-defg-hij), not the home or landing pages.
+const MEET_ROOM = /^\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/
+
+const isMeetUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+): boolean =>
+  protocol === 'https:' &&
+  hostname === 'meet.google.com' &&
+  MEET_ROOM.test(pathname)
+
+// Zoom web client: the /wc/ pages of zoom.us or one of its subdomains
+// (us02web.zoom.us, …), parsed so that notzoom.us or a zoom.us in the query
+// string is not taken for a call.
+const isZoomUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+): boolean =>
+  protocol === 'https:' &&
+  isHost(hostname, 'zoom.us') &&
+  pathname.startsWith('/wc/')
+
+// Microsoft Teams: only the meeting pages, not the chat or calendar views of
+// the same web app. A meeting is told by its join link (/l/meetup-join/,
+// /meet/), the join flag of the web app (?meetingjoin=true) or its pre-join
+// screen. A call started from a chat has none of these, so it is not seen.
+const TEAMS_HOST =
+  /^(?:teams\.microsoft\.com|teams\.cloud\.microsoft|teams\.live\.com)$/
+const TEAMS_MEETING =
+  /(?:^|[/?#&])(?:l\/meetup-join\/|meet\/|meetingjoin=true|pre-join-calling)/
+
+const isTeamsMeetingUrl = (
+  protocol: string,
+  hostname: string,
+  pathname: string,
+  search: string,
+  hash: string,
+): boolean =>
+  protocol === 'https:' &&
+  TEAMS_HOST.test(hostname) &&
+  TEAMS_MEETING.test(pathname.slice(1) + search + hash)
+
+export const isCallUrl = (url?: string): boolean => {
+  if (!url) return false
+  try {
+    const { protocol, hostname, pathname, search, hash } = new URL(url)
+    return (
+      isMeetUrl(protocol, hostname, pathname) ||
+      isZoomUrl(protocol, hostname, pathname) ||
+      isTeamsMeetingUrl(protocol, hostname, pathname, search, hash)
+    )
+  } catch {
+    return false
+  }
+}
+
+// A failure here must never cost the active-tab heartbeat that follows it.
+async function sendCallHeartbeats(client: AWClient, now: Date) {
+  try {
+    await sendCallHeartbeatsUnsafe(client, now)
+  } catch (e) {
+    console.error('Failed to send call heartbeats', e)
+  }
+}
+
+async function sendCallHeartbeatsUnsafe(client: AWClient, now: Date) {
+  if (!(await getEnabled())) return
+
+  const tabs = (await getTabs()).filter((tab) => isCallUrl(tab.url))
+  if (tabs.length === 0) return
+
+  const bucketId = `${await getBucketId()}-call`
+  for (const tab of tabs) {
+    if (!tab.url || !tab.title) continue
+    const data: IEvent['data'] = {
+      url: decodeURL(tab.url),
+      title: tab.title,
+      incognito: tab.incognito,
+    }
+    console.debug(`Sending call heartbeat: ${formatHeartbeatLogData(data)}`)
+    await sendHeartbeat(
+      client,
+      bucketId,
+      now,
+      data,
+      config.heartbeat.intervalInSeconds + 20,
+      CALL_BUCKET_TYPE,
+    )
+  }
+}
+
 // Chrome can report URL and title changes before a preceding asynchronous
 // heartbeat finishes. Serialize the complete previousData read/send/write
 // transaction so each update observes the preceding update.
@@ -193,6 +298,7 @@ export const heartbeatAlarmListener =
     const now = new Date()
     const lookup = lookupTabAtEventTime(getActiveWindowTab())
     await queueHeartbeat(async () => {
+      await sendCallHeartbeats(client, now)
       const [activeWindowTab, tabCount] = await lookup
       if (!activeWindowTab) return
       console.debug('Sending heartbeat for alarm', activeWindowTab.url)
@@ -206,6 +312,8 @@ export const tabActivatedListener =
     const now = new Date()
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
+      // Leaving a call tab: record it before it goes to the back.
+      await sendCallHeartbeats(client, now)
       const [tab, tabCount] = await lookup
       console.debug('Sending heartbeat for tab activation', tab?.url)
       await heartbeat(client, tab, tabCount, now)

@@ -19,6 +19,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
     let now = 1700000000000
     let failingOperation
     let stripUrlPath = false
+    let referrer
     class Clock extends Date {
         constructor(...args) {
             super(...(args.length ? args : [now]))
@@ -42,7 +43,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         getProfileName: async () => '',
         getCaptureExclusions: async () => rules,
         getStripUrlPath: async () => stripUrlPath,
-        getReferrerEnabled: async () => false,
+        getReferrerEnabled: async () => referrer !== undefined,
     }
     const mocks = {
         'webextension-polyfill': {},
@@ -51,7 +52,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
             getTab: async () => tab,
             getTabs: async () => [tab],
             getTabGroup: async () => undefined,
-            getTabReferrer: async () => undefined,
+            getTabReferrer: async () => referrer,
         },
         '../config': {
             heartbeat: { intervalInSeconds: 60, alarmName: 'heartbeat' },
@@ -126,6 +127,9 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         rules,
         advance(ms) {
             now += ms
+        },
+        setReferrer(url) {
+            referrer = url
         },
         stripPaths() {
             stripUrlPath = true
@@ -291,6 +295,71 @@ test('a new URL-prefix rule matches a remembered URL before it is stripped', asy
     assert.equal(h.sent.length, 2)
     assert.equal(h.sent[1].data.url, 'https://other.example/')
     assert.equal(h.sent[1].pulsetime, 0)
+})
+
+// The two replay paths must treat a remembered event's referrer alike. Both
+// tests store a permitted page with a referrer, then change the rules or the
+// strip setting while it is open, then move on.
+test('a rule added for the referrer host while a page is open stops both replays', async () => {
+    for (const next of [
+        'https://other.example/',
+        'https://private.example/x',
+    ]) {
+        const h = harness({ hostnames: [], urlPrefixes: [] })
+        h.setReferrer('https://from.example/secret/path')
+        await h.tick()
+        assert.equal(h.previous.referrer, 'https://from.example/secret/path')
+        h.rules.hostnames.push('from.example')
+        h.rules.hostnames.push('private.example')
+        h.advance(55000)
+        h.logs.length = 0
+        h.setTab(next, 'Next')
+        await h.tick()
+        const replay = h.sent[1]
+        assert.equal(replay.data.url, 'https://allowed.example/page')
+        assert.ok(!('referrer' in replay.data), `referrer replayed for ${next}`)
+        assert.ok(!h.logs.join('\n').includes('from.example'))
+    }
+})
+
+test('a URL-prefix rule on the referrer is checked before stripping, in both replays', async () => {
+    for (const next of [
+        'https://other.example/',
+        'https://private.example/x',
+    ]) {
+        const h = harness({
+            hostnames: ['private.example'],
+            urlPrefixes: [],
+        })
+        h.setReferrer('https://from.example/secret/path')
+        await h.tick()
+        h.stripPaths()
+        h.rules.urlPrefixes.push('https://from.example/secret/')
+        h.advance(55000)
+        h.setTab(next, 'Next')
+        await h.tick()
+        const replay = h.sent[1]
+        assert.equal(replay.data.url, 'https://allowed.example/')
+        assert.ok(!('referrer' in replay.data), `referrer replayed for ${next}`)
+    }
+})
+
+test('switching on Strip URL path shortens the remembered referrer in both replays', async () => {
+    for (const next of [
+        'https://other.example/',
+        'https://private.example/x',
+    ]) {
+        const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+        h.setReferrer('https://from.example/some/path?q=1')
+        await h.tick()
+        h.stripPaths()
+        h.advance(55000)
+        h.setTab(next, 'Next')
+        await h.tick()
+        const replay = h.sent[1]
+        assert.equal(replay.data.url, 'https://allowed.example/')
+        assert.equal(replay.data.referrer, 'https://from.example/')
+    }
 })
 
 test('queued exclusion transition retains ordering', async () => {

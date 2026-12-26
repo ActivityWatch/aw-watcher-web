@@ -71,6 +71,28 @@ function isExcludedEvent(
   )
 }
 
+// What both replay paths (the closing heartbeat before an excluded page and the
+// ordinary previous-data send) do with a remembered event: drop a referrer a rule
+// now covers, matched on the raw URL before "Strip URL path" can shorten it past
+// a URL-prefix rule, then shorten url and referrer if stripping is on. Mutates.
+function prepareRememberedEvent(
+  data: IEvent['data'],
+  exclusions: CaptureExclusions,
+  stripUrlPath: boolean,
+) {
+  if (
+    typeof data.referrer === 'string' &&
+    isExcludedUrl(data.referrer, exclusions)
+  ) {
+    delete data.referrer
+  }
+  if (!stripUrlPath) return
+  data.url = decodeURL(sanitizeUrl(data.url as string))
+  if (data.referrer) {
+    data.referrer = decodeURL(sanitizeUrl(data.referrer as string))
+  }
+}
+
 function formatHeartbeatLogData(data: IEvent['data']) {
   return Object.entries(data)
     .map(([key, value]) => {
@@ -140,9 +162,7 @@ async function heartbeat(
     // return to the same URL must start a fresh pulse.
     await setHeartbeatData(null)
     if (previousData && !isExcludedEvent(previousData, exclusions)) {
-      if (await getStripUrlPath()) {
-        previousData.url = decodeURL(sanitizeUrl(previousData.url as string))
-      }
+      prepareRememberedEvent(previousData, exclusions, await getStripUrlPath())
       console.debug(
         `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
       )
@@ -199,21 +219,8 @@ async function heartbeat(
   const previousData = await getHeartbeatData()
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
-  // A rule added after this event was stored also stops its referrer replaying.
-  if (
-    previousData &&
-    typeof previousData.referrer === 'string' &&
-    isExcludedUrl(previousData.referrer, exclusions)
-  ) {
-    delete previousData.referrer
-  }
-  if (previousData && stripUrlPath) {
-    previousData.url = decodeURL(sanitizeUrl(previousData.url as string))
-    if (previousData.referrer) {
-      previousData.referrer = decodeURL(
-        sanitizeUrl(previousData.referrer as string),
-      )
-    }
+  if (previousData) {
+    prepareRememberedEvent(previousData, exclusions, stripUrlPath)
   }
   if (previousData && !previousExcluded && !deepEqual(previousData, data)) {
     console.debug(

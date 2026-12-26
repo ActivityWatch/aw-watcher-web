@@ -96,8 +96,22 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
     let source = 'unresolved'
     let onTabEvent
     const event = { addListener() {} }
-    const listener = (_client, ready) => {
-        onTabEvent = ready
+    let fire
+    let ready
+    const updated = {
+        addListener(handler) {
+            fire = handler
+        },
+    }
+    const listener = (_client, wait) => {
+        ready = wait
+        return async () => {}
+    }
+    // A tab event: main's listener settles consent, then the heartbeat listener
+    // waits for the server it was handed.
+    onTabEvent = async () => {
+        await fire(1, {}, {})
+        await ready()
     }
     loadSource(
         'background/main.ts',
@@ -110,11 +124,12 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
                     getURL: (path) => path,
                 },
                 alarms: { create() {}, onAlarm: event },
-                tabs: { onActivated: event, onUpdated: event },
+                tabs: { onActivated: event, onUpdated: updated },
                 storage: { managed: {}, local: {} },
             },
             '../config': {
                 heartbeat: { alarmName: 'a', intervalInSeconds: 60 },
+                requireConsent: false,
             },
             './heartbeat': {
                 heartbeatAlarmListener: listener,
@@ -129,9 +144,13 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
                     return { url: '', source }
                 },
             },
-            './consent': {},
+            './consent': {
+                getIsConsentRequired: async () => false,
+                installAction: () => 'enable',
+            },
             '../storage': {
                 async getBaseUrl() {},
+                getConsentStatus: async () => ({ consent: true }),
                 async setBaseUrl() {},
                 waitForEnabled: () => new Promise(() => {}),
             },
@@ -157,8 +176,22 @@ test('a server switch by discovery drops the heartbeat of the old server', async
     let stored = 'http://localhost:5611'
     const removed = []
     let onTabEvent
-    const listener = (_client, ready) => {
-        onTabEvent = ready
+    let fire
+    let ready
+    const updated = {
+        addListener(handler) {
+            fire = handler
+        },
+    }
+    const listener = (_client, wait) => {
+        ready = wait
+        return async () => {}
+    }
+    // A tab event: main's listener settles consent, then the heartbeat listener
+    // waits for the server it was handed.
+    onTabEvent = async () => {
+        await fire(1, {}, {})
+        await ready()
     }
     let now = 1_000_000
     let found = 'http://localhost:5600'
@@ -174,7 +207,7 @@ test('a server switch by discovery drops the heartbeat of the old server', async
                     getURL: (path) => path,
                 },
                 alarms: { create() {}, onAlarm: event },
-                tabs: { onActivated: event, onUpdated: event },
+                tabs: { onActivated: event, onUpdated: updated },
                 storage: {
                     managed: {},
                     local: {
@@ -186,6 +219,7 @@ test('a server switch by discovery drops the heartbeat of the old server', async
             },
             '../config': {
                 heartbeat: { alarmName: 'a', intervalInSeconds: 60 },
+                requireConsent: false,
             },
             './heartbeat': {
                 heartbeatAlarmListener: listener,
@@ -200,9 +234,13 @@ test('a server switch by discovery drops the heartbeat of the old server', async
                     return { url: found, source: 'unresolved' }
                 },
             },
-            './consent': {},
+            './consent': {
+                getIsConsentRequired: async () => false,
+                installAction: () => 'enable',
+            },
             '../storage': {
                 getBaseUrl: async () => stored,
+                getConsentStatus: async () => ({ consent: true }),
                 async setBaseUrl(url) {
                     stored = url
                 },

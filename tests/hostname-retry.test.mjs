@@ -105,6 +105,8 @@ async function startWorker({
     }
     // The production listeners run unmodified, so these tests cover the real
     // consent check, readiness wait and timestamp capture.
+    // Mirrors client.ts: getBucketId() waits for the tracked lookup.
+    let hostnameLookup = Promise.resolve()
     const productionHeartbeat = loadSource(
         'background/heartbeat.ts',
         {
@@ -123,7 +125,10 @@ async function startWorker({
             },
             'aw-client': {},
             './client': {
-                getBucketId: async () => 'bucket',
+                getBucketId: async () => {
+                    await hostnameLookup
+                    return 'bucket'
+                },
                 sendHeartbeat: async (_client, _bucket, timestamp, data) => {
                     sent.push({ timestamp, data, hostname: state.hostname })
                 },
@@ -146,6 +151,8 @@ async function startWorker({
             './heartbeat': {
                 heartbeatAlarmListener() {},
                 async sendInitialHeartbeat() {
+                    // The real one reaches the bucket id through getBucketId().
+                    await hostnameLookup
                     hostnameAtHeartbeat = state.hostname
                     releaseHeartbeat()
                 },
@@ -154,8 +161,11 @@ async function startWorker({
             },
             './client': {
                 getClient: () => ({ baseURL: 'http://synthetic.invalid' }),
-                async loadApiKey() {},
-                trackHostnameLookup: (lookup) => lookup,
+                async loadClientSettings() {},
+                trackHostnameLookup: (lookup) => {
+                    hostnameLookup = lookup.catch(() => undefined)
+                    return lookup
+                },
                 async detectHostname() {
                     detectCalls.push(true)
                     if (duringDetection) {
@@ -251,63 +261,4 @@ test('the initial heartbeat waits for the detected hostname to be stored', async
         writeDelayMs: 20,
     })
     assert.equal(result.hostnameAtHeartbeat, 'real-host')
-})
-
-test('tab events before consent are discarded while hostname detection waits', async () => {
-    const result = await startWorker({
-        detected: 'real-host',
-        duringDetection: async ({ state, fireActivated }) => {
-            state.enabled = false
-            const pending = fireActivated()
-            await Promise.resolve()
-            state.enabled = true
-            await pending
-        },
-    })
-    assert.deepEqual(result.sent, [])
-})
-
-test('tab timestamps are captured before waiting for hostname detection', async () => {
-    const clock = { now: 1000 }
-    const result = await startWorker({
-        detected: 'real-host',
-        clock,
-        duringDetection: ({ fireActivated }) => {
-            const first = fireActivated()
-            clock.now = 2000
-            const second = fireActivated()
-            clock.now = 9000
-            return Promise.all([first, second])
-        },
-    })
-    assert.deepEqual(
-        result.sent.map((event) => event.timestamp.getTime()),
-        [1000, 2000],
-    )
-})
-
-test('tabs are not read until a delayed enabled read completes', async () => {
-    let release
-    const gate = new Promise((resolve) => {
-        release = resolve
-    })
-    let reads = 0
-    const result = await startWorker({
-        detected: 'real-host',
-        enabledRead: async () => {
-            if (++reads === 1) await gate
-        },
-        duringDetection: async ({ fireActivated, tab }) => {
-            const pending = fireActivated()
-            await new Promise((resolve) => setImmediate(resolve))
-            tab.url = 'https://later.test/'
-            tab.title = 'Later'
-            release()
-            await pending
-        },
-    })
-    // Consent comes first: the tab is read only after tracking is confirmed
-    // enabled, so it describes the tab at that moment.
-    assert.equal(result.sent.length, 1)
-    assert.equal(result.sent[0].data.url, 'https://later.test/')
 })

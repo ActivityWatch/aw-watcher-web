@@ -33,6 +33,7 @@ vi.mock('webextension-polyfill', () => ({
 vi.mock('../src/background/client', () => ({
   getClient: () => ({ baseURL: 'http://localhost:5600' }),
   loadApiKey: async () => {},
+  loadClientSettings: async () => {},
   detectHostname: vi.fn(),
 }))
 vi.mock('../src/background/media', () => ({

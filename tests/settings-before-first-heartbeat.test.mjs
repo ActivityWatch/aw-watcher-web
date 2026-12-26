@@ -41,6 +41,8 @@ function makeBrowser(state) {
             reload() {
                 this._owner.reloads++
             },
+            // The save awaits the background's media-capture control message.
+            sendMessage: async () => {},
             // Firefox-only API; plain Firefox reports name "Firefox".
             getBrowserInfo: async () => ({
                 name: 'Firefox',

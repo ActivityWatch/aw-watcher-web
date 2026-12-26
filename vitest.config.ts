@@ -7,6 +7,7 @@ export default defineConfig({
       'tests/consent.test.ts',
       'tests/browser-fork.test.ts',
       'tests/popup-settings.test.ts',
+      'tests/server-url.test.ts',
     ],
   },
 })

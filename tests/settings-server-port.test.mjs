@@ -38,7 +38,7 @@ async function savePort(storedPort, input, isDevelopment) {
     const state = { serverPort: storedPort, heartbeatData }
     let reloads = 0
     const browser = {
-        runtime: { reload: () => reloads++ },
+        runtime: { reload: () => reloads++, sendMessage: async () => {} },
         storage: {
             local: {
                 async get(key) {

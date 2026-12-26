@@ -17,7 +17,6 @@ import {
   getConsentStatus,
   getHostname,
   setBaseUrl,
-  setConsentStatus,
   setEnabled,
   setHostname,
   waitForEnabled,
@@ -45,14 +44,29 @@ console.info('Starting...')
 console.debug('Creating client')
 const client = getClient()
 const clientReady = loadClientSettings(client)
+// Start the consent check at module load, not inside onInstalled: startup and
+// browser events can run before that listener finishes (or even starts).
+const consentReady = (async () => {
+  const isConsentRequired = await getConsentRequired()
+  // An existing consent page may be accepted while managed storage is pending.
+  let { consent } = await getConsentStatus()
+  if (installAction(isConsentRequired, consent) === 'show-consent') {
+    // Never write a consent snapshot back: an already-open page can accept
+    // concurrently. If its enable write races our pause, acceptance wins.
+    await browser.storage.local.set({ consentRequired: true })
+    await setEnabled(false)
+    ;({ consent } = await getConsentStatus())
+    if (consent === true) await setEnabled(true)
+  }
+  return { consent, isConsentRequired }
+})()
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
   // Start before enabling, so every heartbeat sent once enabled waits for it.
   const hostnameDetected = trackHostnameLookup(
     clientReady.then(() => autodetectHostname(client)),
   )
-  const { consent } = await getConsentStatus()
-  const isConsentRequired = await getConsentRequired()
+  const { consent, isConsentRequired } = await consentReady
   if (installAction(isConsentRequired, consent) === 'enable') {
     if (!isConsentRequired) console.info('Consent is not required')
     else if (consent) console.info('Consent required but already accepted')
@@ -65,7 +79,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     }
   } else {
     console.info('Consent is required...opening consent tab')
-    await setConsentStatus({ consent, required: true })
+    // consentReady has paused collection; the consent page re-enables it.
     await browser.tabs.create({
       active: true,
       url: browser.runtime.getURL('src/consent/index.html'),
@@ -80,20 +94,20 @@ browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return heartbeatAlarmListener(client)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return tabActivatedListener(client)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await clientReady
+  await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
 
 console.debug('Setting base url')
-clientReady
+Promise.all([clientReady, consentReady])
   .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),

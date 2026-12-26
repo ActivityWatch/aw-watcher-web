@@ -65,6 +65,20 @@ export const watchSyncDate = (
   cb: (date: string | undefined) => void | Promise<void>,
 ) => watchKey('lastSuccessfulSync', cb)
 
+// HTTP status of the last failed send (0: server unreachable), shown in the
+// popup next to "Connected: ✖".
+export const getSyncErrorStatus = (): Promise<number | undefined> =>
+  browser.storage.local
+    .get('lastSyncErrorStatus')
+    .then(({ lastSyncErrorStatus }) =>
+      typeof lastSyncErrorStatus === 'number' ? lastSyncErrorStatus : undefined,
+    )
+export const watchSyncErrorStatus = (
+  cb: (status: number | undefined) => void | Promise<void>,
+) => watchKey('lastSyncErrorStatus', cb)
+export const setSyncErrorStatus = (lastSyncErrorStatus: number) =>
+  browser.storage.local.set({ lastSyncErrorStatus })
+
 type ConsentStatus = { consent?: boolean; required?: boolean }
 export const getConsentStatus = async (): Promise<ConsentStatus> =>
   browser.storage.local

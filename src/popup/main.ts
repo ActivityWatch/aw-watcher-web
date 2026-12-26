@@ -7,11 +7,14 @@ import {
   getSyncStatus,
   setEnabled,
   watchSyncDate,
+  watchSyncErrorStatus,
   watchSyncSuccess,
   getBrowserName,
   getHostname,
   getProfileName,
+  getSyncErrorStatus,
 } from '../storage'
+import { connectionHint } from './connectionHint'
 import { openSettingsPage } from './settings'
 
 function setConnected(connected: boolean | undefined) {
@@ -21,6 +24,29 @@ function setConnected(connected: boolean | undefined) {
   if (!connectedIcon) throw Error('Connected icon is not defined')
   connectedIcon.innerHTML = connectedCharacter
   connectedIcon.style.setProperty('color', connectedColor)
+}
+
+// Storage events come in pairs (status, then flag) and each one renders from a
+// fresh read, so only the newest render may write.
+let hintRender = 0
+
+async function setConnectionHint() {
+  const render = ++hintRender
+  const hint = document.getElementById('status-connection-hint')
+  if (!hint) throw Error('Connection hint is not defined')
+  const [{ success }, baseUrl, status, consentStatus] = await Promise.all([
+    getSyncStatus(),
+    getBaseUrl(),
+    getSyncErrorStatus(),
+    getConsentStatus(),
+  ])
+  const consentPending = Boolean(
+    consentStatus.required && !consentStatus.consent,
+  )
+  if (render !== hintRender) return
+  const text = connectionHint(baseUrl, success, status, consentPending)
+  hint.textContent = text ?? ''
+  hint.hidden = text === undefined
 }
 
 function setSyncDate(date: string | undefined) {
@@ -60,7 +86,14 @@ async function renderStatus() {
 
   // Connected
   setConnected(syncStatus.success)
-  watchSyncSuccess(setConnected)
+  setConnectionHint()
+  watchSyncSuccess((success) => {
+    setConnected(success)
+    setConnectionHint()
+  })
+  // A failure that changes from "unreachable" to HTTP 401 leaves the sync flag
+  // false, so its change event never fires: refresh on the status too.
+  watchSyncErrorStatus(() => setConnectionHint())
 
   // Last sync
   setSyncDate(syncStatus.date)

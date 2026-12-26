@@ -44,3 +44,8 @@ label {
   display: inline-block;
   vertical-align: top;
 }
+
+.connection-hint {
+  color: #a00;
+  margin: 0.5em 0;
+}

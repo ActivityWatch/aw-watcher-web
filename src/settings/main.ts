@@ -9,6 +9,8 @@ import {
   setApiKey,
   getProfileName,
   setProfileName,
+  getCaptureExclusions,
+  setCaptureExclusions,
   getStripUrlPath,
   setStripUrlPath,
   getServerPort,
@@ -17,6 +19,11 @@ import {
 import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
 import config from '../config'
 import { detectBrowser, getBrowser } from '../background/helpers'
+import {
+  parseExclusionLines,
+  parseHostnameRule,
+  parseUrlPrefix,
+} from '../capture-exclusions'
 
 let optionsReady = false
 
@@ -77,7 +84,67 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   button.textContent = 'Saving...'
   button.classList.remove('accept')
 
+  const hostnameLines = parseExclusionLines(
+    document.querySelector<HTMLTextAreaElement>('#excludedHostnames')?.value ??
+      '',
+  )
+  const validHostnames = hostnameLines.filter(
+    (line) => parseHostnameRule(line) !== null,
+  )
+  const invalidHostnames = hostnameLines.filter(
+    (line) => parseHostnameRule(line) === null,
+  )
+  const exclusionWarning =
+    document.querySelector<HTMLParagraphElement>('#exclusionWarning')
+  if (invalidHostnames.length > 0) {
+    // Refuse to save rather than store rules that can never match: the user
+    // would otherwise believe the site is excluded while it keeps being sent.
+    if (exclusionWarning) {
+      exclusionWarning.textContent =
+        `Not saved — these hostname lines are not bare hosts: ` +
+        `${invalidHostnames.join(', ')}. Use a hostname like example.com ` +
+        `(optionally prefixed with *. for subdomains).`
+      exclusionWarning.hidden = false
+    }
+    button.textContent = 'Fix hostnames'
+    button.classList.add('error')
+    return
+  }
+  const prefixLines = parseExclusionLines(
+    document.querySelector<HTMLTextAreaElement>('#excludedUrlPrefixes')
+      ?.value ?? '',
+  )
+  const validPrefixes = prefixLines.filter(
+    (line) => parseUrlPrefix(line) !== null,
+  )
+  const invalidPrefixes = prefixLines.filter(
+    (line) => parseUrlPrefix(line) === null,
+  )
+  if (invalidPrefixes.length > 0) {
+    // Refuse to save prefixes that can never match the absolute tab URL: the
+    // user would otherwise believe the page is excluded while it keeps being
+    // sent.
+    if (exclusionWarning) {
+      exclusionWarning.textContent =
+        `Not saved — these URL-prefix lines are not full URLs: ` +
+        `${invalidPrefixes.join(', ')}. Include the scheme, like ` +
+        `https://example.com/private/ or chrome://newtab/.`
+      exclusionWarning.hidden = false
+    }
+    button.textContent = 'Fix URL prefixes'
+    button.classList.add('error')
+    return
+  }
+  if (exclusionWarning) {
+    exclusionWarning.textContent = ''
+    exclusionWarning.hidden = true
+  }
+
   try {
+    await setCaptureExclusions({
+      hostnames: validHostnames,
+      urlPrefixes: validPrefixes,
+    })
     await setBrowserName(selectedBrowser)
     // Mark the name as explicitly chosen so the background repair in
     // getBrowser() never overrides it.
@@ -175,6 +242,15 @@ async function restoreOptions(): Promise<void> {
     if (serverPortInput && serverPort !== undefined) {
       serverPortInput.value = String(serverPort)
     }
+
+    const exclusions = await getCaptureExclusions()
+    const hosts =
+      document.querySelector<HTMLTextAreaElement>('#excludedHostnames')
+    const prefixes = document.querySelector<HTMLTextAreaElement>(
+      '#excludedUrlPrefixes',
+    )
+    if (hosts) hosts.value = exclusions.hostnames.join('\n')
+    if (prefixes) prefixes.value = exclusions.urlPrefixes.join('\n')
 
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')

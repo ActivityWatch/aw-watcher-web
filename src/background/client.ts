@@ -33,11 +33,12 @@ export function ensureBucket(
   client: AWClient,
   bucketId: string,
   hostname: string,
+  bucketType: string = 'web.tab.current',
 ) {
   return retry(
     () =>
       client
-        .ensureBucket(bucketId, 'web.tab.current', hostname)
+        .ensureBucket(bucketId, bucketType, hostname)
         .catch((err) => {
           console.error('Failed to create bucket, retrying...')
           logHttpError(err)
@@ -82,6 +83,7 @@ export async function sendHeartbeat(
   timestamp: Date,
   data: IEvent['data'],
   pulsetime: number,
+  bucketType: string = 'web.tab.current',
 ) {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
@@ -95,7 +97,7 @@ export async function sendHeartbeat(
     {
       retries: 3,
       onFailedAttempt: () =>
-        ensureBucket(client, bucketId, hostname)
+        ensureBucket(client, bucketId, hostname, bucketType)
           .then(() => {})
           .catch(() => {}),
     },

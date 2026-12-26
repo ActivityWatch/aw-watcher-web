@@ -32,7 +32,8 @@ async function autodetectHostname(client: ReturnType<typeof getClient>) {
   const hostname = await getHostname()
   if (hostname === undefined) {
     const detectedHostname = await detectHostname(client)
-    if (detectedHostname !== undefined) {
+    // A hostname the user saved while the request was in flight wins.
+    if (detectedHostname !== undefined && (await getHostname()) === undefined) {
       await setHostname(detectedHostname)
     }
   }
@@ -44,6 +45,15 @@ console.info('Starting...')
 console.debug('Creating client')
 const client = getClient()
 const clientReady = loadClientSettings(client)
+// Detect on every start, not only on install/update: if aw-server was not
+// running at install time, events would otherwise keep going to the
+// hostname-less bucket. getBucketId() waits for this lookup, and a failure
+// must not block heartbeats.
+const hostnameReady = trackHostnameLookup(
+  clientReady
+    .then(() => autodetectHostname(client))
+    .catch((err) => console.error('Hostname detection failed:', err)),
+)
 // Start the consent check at module load, not inside onInstalled: startup and
 // browser events can run before that listener finishes (or even starts).
 const consentReady = (async () => {
@@ -62,10 +72,6 @@ const consentReady = (async () => {
 })()
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
-  // Start before enabling, so every heartbeat sent once enabled waits for it.
-  const hostnameDetected = trackHostnameLookup(
-    clientReady.then(() => autodetectHostname(client)),
-  )
   const { consent, isConsentRequired } = await consentReady
   if (installAction(isConsentRequired, consent) === 'enable') {
     if (!isConsentRequired) console.info('Consent is not required')
@@ -86,7 +92,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     })
   }
 
-  await hostnameDetected
+  await hostnameReady
 })
 
 console.debug('Creating alarms and tab listeners')

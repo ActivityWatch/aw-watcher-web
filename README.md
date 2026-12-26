@@ -31,6 +31,17 @@ Install from official stores:
 - [Chrome Web Store][chrome]
 - [Firefox Add-ons][firefox]
 
+#### Firefox for Android
+
+Firefox for Android 120 and newer is supported. When using the extension with
+ActivityWatch for Android, copy the key from **Misc > API Authentication** into
+the extension settings. Events are then written to the on-device ActivityWatch
+server at `127.0.0.1:5600`.
+
+The Android extension records browser tab activity. Desktop-only signals such
+as application focus and system AFK state come from separate ActivityWatch
+watchers and are not available from the browser extension.
+
 ### Development Build
 
 Download the latest development build from our [GitHub Actions][gh-actions]:
@@ -46,7 +57,7 @@ Download the latest development build from our [GitHub Actions][gh-actions]:
 
 ### Settings
 
-Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), the settings page opens in a new tab instead.
+Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), and on Firefox for Android, which has no options page UI, the settings page opens in a new tab instead.
 
 ### Firefox Enterprise Policy
 

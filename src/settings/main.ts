@@ -78,13 +78,23 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   button.classList.remove('accept')
 
   try {
+    const mediaCheckbox = document.querySelector<HTMLInputElement>(
+      '#trackBackgroundMedia',
+    )
+    // Persist the URL privacy setting first: once capture is switched on, a
+    // sample must never read the old value and publish full URLs.
+    await setStripUrlPath(stripUrlPath)
+    // Clear using the old client/bucket before changing identity or reloading.
+    await browser.runtime.sendMessage({
+      type: 'SET_MEDIA_CAPTURE',
+      enabled: mediaCheckbox?.checked ?? false,
+    })
     await setBrowserName(selectedBrowser)
     // Mark the name as explicitly chosen so the background repair in
     // getBrowser() never overrides it.
     await setBrowserNameUserSelected(true)
     await setHostname(hostname)
     await setProfileName(profileName)
-    await setStripUrlPath(stripUrlPath)
     // Drop the last heartbeat only when the effective destination changes,
     // not when switching between blank and an explicit default port.
     if (
@@ -175,6 +185,14 @@ async function restoreOptions(): Promise<void> {
     if (serverPortInput && serverPort !== undefined) {
       serverPortInput.value = String(serverPort)
     }
+
+    const { trackBackgroundMedia } = await browser.storage.local.get(
+      'trackBackgroundMedia',
+    )
+    const mediaCheckbox = document.querySelector<HTMLInputElement>(
+      '#trackBackgroundMedia',
+    )
+    if (mediaCheckbox) mediaCheckbox.checked = trackBackgroundMedia === true
 
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')

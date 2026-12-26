@@ -33,12 +33,25 @@ function loadSource(path, mocks, globals = {}) {
     return exports
 }
 
-async function savePort(storedPort, input, isDevelopment) {
+async function savePort(
+    storedPort,
+    input,
+    isDevelopment,
+    stripUrlPath = false,
+) {
     const heartbeatData = { url: 'https://example.test/', title: 'Saved page' }
     const state = { serverPort: storedPort, heartbeatData }
     let reloads = 0
+    // What the background would read if it sampled while the media control
+    // message is being handled.
+    const atMediaMessage = {}
     const browser = {
-        runtime: { reload: () => reloads++ },
+        runtime: {
+            reload: () => reloads++,
+            sendMessage: async () => {
+                atMediaMessage.stripUrlPath = state.stripUrlPath
+            },
+        },
         storage: {
             local: {
                 async get(key) {
@@ -67,6 +80,8 @@ async function savePort(storedPort, input, isDevelopment) {
         '#browser': field('firefox'),
         '#hostname': field('synthetic-host'),
         '#serverPort': field(''),
+        '#stripUrlPath': { checked: false },
+        '#trackBackgroundMedia': { checked: true },
         'button[type="submit"]': button,
         form: {
             querySelector: () => button,
@@ -102,11 +117,12 @@ async function savePort(storedPort, input, isDevelopment) {
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(button.disabled, false)
     nodes['#serverPort'].value = input
+    nodes['#stripUrlPath'].checked = stripUrlPath
     listeners.submit({ preventDefault() {}, target: nodes.form })
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reloads, 1, 'settings save must reach extension reload')
     assert.equal(state.serverPort, input === '' ? undefined : Number(input))
-    return { state, heartbeatData }
+    return { state, heartbeatData, atMediaMessage }
 }
 
 for (const isDevelopment of [false, true]) {
@@ -138,3 +154,12 @@ for (const isDevelopment of [false, true]) {
         })
     }
 }
+
+test('Strip URL path is stored before media capture is switched on', async () => {
+    const { atMediaMessage } = await savePort(undefined, '', false, true)
+    assert.equal(
+        atMediaMessage.stripUrlPath,
+        true,
+        'a sample taken once capture is on must already see the privacy setting',
+    )
+})

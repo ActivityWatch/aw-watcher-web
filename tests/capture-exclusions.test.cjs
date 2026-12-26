@@ -42,6 +42,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         getProfileName: async () => '',
         getCaptureExclusions: async () => rules,
         getStripUrlPath: async () => stripUrlPath,
+        getReferrerEnabled: async () => false,
     }
     const mocks = {
         'webextension-polyfill': {},
@@ -50,6 +51,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
             getTab: async () => tab,
             getTabs: async () => [tab],
             getTabGroup: async () => undefined,
+            getTabReferrer: async () => undefined,
         },
         '../config': {
             heartbeat: { intervalInSeconds: 60, alarmName: 'heartbeat' },

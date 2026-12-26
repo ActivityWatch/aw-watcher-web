@@ -852,3 +852,68 @@ test('a tab that changed while its title was read is not sent', async (t) => {
     await heartbeat.sendInitialHeartbeat(CLIENT)
     assert.deepEqual(sentData(), [])
 })
+
+test('a title update that sends nothing does not suppress the next title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T06:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 330 }))
+    const setTitle = async (title) => {
+        tab.title = title
+        await heartbeat.tabUpdatedListener(CLIENT)(tab.id, { title }, tab)
+        t.mock.timers.tick(1500)
+    }
+    const titles = () => sentData().map((data) => data.title)
+
+    // The page clears its title before it sets the new one.
+    await setTitle('')
+    assert.deepEqual(titles(), [])
+    await setTitle('Inbox (1)')
+    assert.deepEqual(titles(), ['Inbox (1)'])
+    // That one was sent, so its window holds.
+    await setTitle('Inbox (2)')
+    assert.deepEqual(titles(), ['Inbox (1)'])
+
+    // Tracking is paused while the title changes, then resumed.
+    t.mock.timers.tick(60_000)
+    storage.state.enabled = false
+    await setTitle('Inbox (3)')
+    storage.state.enabled = true
+    client.sent.length = 0
+    await setTitle('Inbox (4)')
+    assert.deepEqual(titles(), ['Inbox (1)', 'Inbox (4)'])
+})
+
+test('a title update that fails before sending does not suppress the next title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T07:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 331, title: 'First' }))
+    const update = () =>
+        heartbeat.tabUpdatedListener(CLIENT)(tab.id, { title: tab.title }, tab)
+    Object.defineProperty(storage.state, 'profile', {
+        configurable: true,
+        get: () => {
+            throw new Error('storage failed')
+        },
+    })
+    try {
+        await assert.rejects(update(), /storage failed/)
+    } finally {
+        Object.defineProperty(storage.state, 'profile', {
+            configurable: true,
+            writable: true,
+            enumerable: true,
+            value: undefined,
+        })
+    }
+    t.mock.timers.tick(1500)
+    tab.title = 'Second'
+    await update()
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Second'],
+    )
+})

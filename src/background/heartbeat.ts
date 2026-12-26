@@ -117,26 +117,27 @@ type HeartbeatTab = Pick<
   'id' | 'url' | 'title' | 'audible' | 'incognito'
 > & { groupId?: number }
 
+// Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
   client: AWClient,
   tab: HeartbeatTab | undefined,
   tabCount: number,
   now: Date,
-) {
+): Promise<boolean> {
   const enabled = await getEnabled()
   if (!enabled) {
     console.warn('Ignoring heartbeat because client has not been enabled')
-    return
+    return false
   }
 
   if (!tab) {
     console.warn('Ignoring heartbeat because no active tab was found')
-    return
+    return false
   }
 
   if (!tab.url) {
     console.warn('Ignoring heartbeat because tab is missing URL')
-    return
+    return false
   }
 
   const exclusions = await getCaptureExclusions()
@@ -175,12 +176,12 @@ async function heartbeat(
         config.heartbeat.intervalInSeconds + 20,
       )
     }
-    return
+    return false
   }
 
   if (!tab.title) {
     console.warn('Ignoring heartbeat because tab is missing title')
-    return
+    return false
   }
 
   // Extract only the fields we need so we don't retain references to the
@@ -194,7 +195,7 @@ async function heartbeat(
   if (title === undefined) {
     // The page changed while its title was read; its next update is sent.
     console.debug('Ignoring heartbeat because the tab changed while read')
-    return
+    return false
   }
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
@@ -259,6 +260,7 @@ async function heartbeat(
     deepEqual(storedData, data),
   )
   await setHeartbeatData(data)
+  return true
 }
 
 // Chrome can report URL and title changes before a preceding asynchronous
@@ -429,9 +431,8 @@ export const tabUpdatedListener =
       changeInfo.url === undefined &&
       changeInfo.groupId === undefined &&
       changeInfo.audible === undefined
-    // The window only starts once a heartbeat is actually sent. A title-only
-    // update dropped for a background tab must not suppress the first change
-    // after the tab becomes active.
+    // Opened now, so that updates arriving while this one is queued are
+    // throttled, and released below if this update sends no heartbeat.
     const throttleEntry = titleOnly
       ? throttleTitleOnlyUpdate(tabId, tab.url, now)
       : undefined
@@ -447,17 +448,24 @@ export const tabUpdatedListener =
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
     // A paused event can be dropped without ever awaiting this lookup.
     activeTabId.catch(() => undefined)
-    await queueHeartbeat(async () => {
-      if ((await activeTabId) !== tabId) {
-        // Nothing was sent, so release the window this update opened.
-        if (throttleEntry && lastTitleOnlyUpdate.get(tabId) === throttleEntry) {
-          lastTitleOnlyUpdate.delete(tabId)
-        }
-        return
-      }
+    let sent = false
+    try {
+      await queueHeartbeat(async () => {
+        if ((await activeTabId) !== tabId) return
 
-      const tabs = await getTabs()
-      console.debug('Sending heartbeat for tab update')
-      await heartbeat(client, tabSnapshot, tabs.length, now)
-    })
+        const tabs = await getTabs()
+        console.debug('Sending heartbeat for tab update')
+        sent = await heartbeat(client, tabSnapshot, tabs.length, now)
+      })
+    } finally {
+      // An update for a background tab, without a title or while paused must
+      // not suppress the next real title (#306).
+      if (
+        !sent &&
+        throttleEntry &&
+        lastTitleOnlyUpdate.get(tabId) === throttleEntry
+      ) {
+        lastTitleOnlyUpdate.delete(tabId)
+      }
+    }
   }

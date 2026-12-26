@@ -69,11 +69,13 @@ const STUB_STORAGE = `
 export const state = {
   enabled: true,
   referrerEnabled: true,
+  stripUrlPath: false,
   heartbeatData: undefined,
 }
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => undefined
 export const getReferrerEnabled = async () => state.referrerEnabled
+export const getStripUrlPath = async () => state.stripUrlPath
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
@@ -106,6 +108,7 @@ const MODULE_MAP = {
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
     './helpers': './helpers.mjs',
+    './browserFork': './browserFork.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     'punycode.js': pathToFileURL(require.resolve('punycode.js')).href,
 }
@@ -147,7 +150,7 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
-        for (const name of ['helpers', 'heartbeat']) {
+        for (const name of ['helpers', 'heartbeat', 'browserFork']) {
             const source = await readFile(join(SRC_DIR, `${name}.ts`), 'utf8')
             const js = rewriteImports(transpile(source, `${name}.ts`))
             await writeFile(join(dir, `${name}.mjs`), js)
@@ -211,6 +214,7 @@ beforeEach(() => {
     Object.assign(storage.state, {
         enabled: true,
         referrerEnabled: true,
+        stripUrlPath: false,
         heartbeatData: undefined,
     })
     Object.assign(browser.state, {
@@ -249,6 +253,21 @@ test('enabled setting adds data.referrer read via scripting on MV3', async () =>
     assert.equal(api, 'scripting')
     assert.deepEqual(injection.target, { tabId: 1 })
     assert.equal(injection.injectImmediately, true)
+})
+
+test('stripUrlPath strips the referrer like the URL', async () => {
+    storage.state.stripUrlPath = true
+    // Stored before the setting was turned on
+    storage.state.heartbeatData = { ...BASE, title: 'Old', referrer: REFERRER }
+    useTab()
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    const url = 'https://example.com/'
+    const referrer = `${new URL(REFERRER).origin}/`
+    assert.notEqual(referrer, REFERRER)
+    assert.deepEqual(sentData(), [
+        { ...BASE, title: 'Old', url, referrer },
+        { ...BASE, url, referrer },
+    ])
 })
 
 test('Firefox MV2 falls back to tabs.executeScript with host access', async () => {

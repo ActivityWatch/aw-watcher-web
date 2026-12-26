@@ -12,40 +12,58 @@ function watchKey<T>(key: string, cb: (value: T) => void | Promise<void>) {
   return () => browser.storage.local.onChanged.removeListener(listener)
 }
 
-async function waitForKey<T>(key: string, desiredValue: T) {
-  const value = await browser.storage.local.get(key).then((_) => _[key])
-  if (value === desiredValue) return
-  return new Promise<void>((resolve) => {
-    const unsubscribe = watchKey<T>(key, (value) => {
-      if (value !== desiredValue) return
-      resolve()
+// Subscribe before reading: a write whose change event arrives before the
+// read's response would otherwise be missed, and the wait would never end.
+function waitForKey<T>(key: string, desiredValue: T) {
+  return new Promise<void>((resolve, reject) => {
+    const done = () => {
       unsubscribe()
+      resolve()
+    }
+    const unsubscribe = watchKey<T>(key, (value) => {
+      if (value === desiredValue) done()
     })
+    browser.storage.local.get(key).then(
+      (_) => {
+        if (_[key] === desiredValue) done()
+      },
+      (err) => {
+        unsubscribe()
+        reject(err)
+      },
+    )
   })
 }
 
 type SyncStatus = { success?: boolean; date?: string }
 export const getSyncStatus = (): Promise<SyncStatus> =>
   browser.storage.local
-    .get(['lastSyncSuccess', 'lastSync'])
-    .then(({ lastSyncSuccess, lastSync }) => ({
+    .get(['lastSyncSuccess', 'lastSuccessfulSync'])
+    .then(({ lastSyncSuccess, lastSuccessfulSync }) => ({
       success:
         lastSyncSuccess === undefined
           ? lastSyncSuccess
           : Boolean(lastSyncSuccess),
-      date: lastSync === undefined ? lastSync : String(lastSync),
+      date:
+        lastSuccessfulSync === undefined
+          ? lastSuccessfulSync
+          : String(lastSuccessfulSync),
     }))
+// Use a new key: legacy `lastSync` includes failed attempts and cannot reliably
+// tell us when data last reached the server. After upgrading, the date stays
+// unknown until a successful send; subsequent failures leave that date alone.
 export const setSyncStatus = (lastSyncSuccess: boolean) =>
-  browser.storage.local.set({
-    lastSyncSuccess,
-    lastSync: new Date().toISOString(),
-  })
+  browser.storage.local.set(
+    lastSyncSuccess
+      ? { lastSyncSuccess, lastSuccessfulSync: new Date().toISOString() }
+      : { lastSyncSuccess },
+  )
 export const watchSyncSuccess = (
   cb: (success: boolean | undefined) => void | Promise<void>,
 ) => watchKey('lastSyncSuccess', cb)
 export const watchSyncDate = (
   cb: (date: string | undefined) => void | Promise<void>,
-) => watchKey('lastSync', cb)
+) => watchKey('lastSuccessfulSync', cb)
 
 type ConsentStatus = { consent?: boolean; required?: boolean }
 export const getConsentStatus = async (): Promise<ConsentStatus> =>
@@ -113,6 +131,14 @@ export const getHostname = (): Promise<Hostname | undefined> =>
 export const setHostname = (hostname: Hostname) =>
   browser.storage.local.set({ hostname })
 
+type ServerPort = number
+export const getServerPort = (): Promise<ServerPort | undefined> =>
+  browser.storage.local
+    .get('serverPort')
+    .then((data: StorageData) => data.serverPort as number | undefined)
+export const setServerPort = (serverPort: ServerPort) =>
+  browser.storage.local.set({ serverPort })
+
 type ApiKey = string
 export const getApiKey = (): Promise<ApiKey | undefined> =>
   browser.storage.local
@@ -143,3 +169,10 @@ export const setReferrerEnabled = (referrerEnabled: boolean) =>
   referrerEnabled
     ? browser.storage.local.set({ referrerEnabled: true })
     : browser.storage.local.remove('referrerEnabled')
+
+export const getStripUrlPath = (): Promise<boolean> =>
+  browser.storage.local
+    .get('stripUrlPath')
+    .then((data: StorageData) => data.stripUrlPath === true)
+export const setStripUrlPath = (stripUrlPath: boolean) =>
+  browser.storage.local.set({ stripUrlPath })

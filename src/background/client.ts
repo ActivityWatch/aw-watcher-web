@@ -3,9 +3,11 @@ import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
+import { serverBaseUrl } from './serverUrl'
 import {
   getApiKey,
   getHostname,
+  getServerPort,
   getSyncStatus,
   setSyncStatus,
 } from '../storage'
@@ -15,6 +17,14 @@ export const getClient = () =>
 
 export const loadApiKey = async (client: AWClient) => {
   client.token = await getApiKey()
+}
+
+/** Apply stored settings (API key, server port) before the client is used. */
+export const loadClientSettings = async (client: AWClient) => {
+  const port = await getServerPort()
+  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  client.apiURL = client.baseURL + '/api'
+  await loadApiKey(client)
 }
 
 // TODO: We might want to get the hostname somehow, maybe like this:
@@ -100,7 +110,9 @@ export async function sendHeartbeat(
       setSyncStatus(true)
     })
     .catch((err) => {
-      if (syncStatus.success) {
+      // `undefined` is a fresh install with nothing stored yet: announce that
+      // too. Only an already-announced outage (`false`) stays silent.
+      if (syncStatus.success !== false) {
         emitNotification(
           'Unable to send event to server',
           'Please ensure that ActivityWatch is running',
@@ -111,7 +123,17 @@ export async function sendHeartbeat(
     })
 }
 
+// The hostname lookup started on install. getBucketId waits for it, so
+// heartbeats sent right after install don't go to a bucket without the
+// hostname. A failed lookup still lets them through.
+let hostnameLookup: Promise<unknown> = Promise.resolve()
+export const trackHostnameLookup = <T>(lookup: Promise<T>): Promise<T> => {
+  hostnameLookup = lookup.catch(() => undefined)
+  return lookup
+}
+
 export const getBucketId = async (): Promise<string> => {
+  await hostnameLookup
   const browser = await getBrowser()
   const hostname = await getHostname()
   if (hostname !== undefined) {

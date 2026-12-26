@@ -11,8 +11,18 @@ import {
   setProfileName,
   getReferrerEnabled,
   setReferrerEnabled,
+  getStripUrlPath,
+  setStripUrlPath,
+  getServerPort,
+  setServerPort,
 } from '../storage'
-import { detectBrowser, getReferrerPermissions } from '../background/helpers'
+import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
+import config from '../config'
+import {
+  detectBrowser,
+  getBrowser,
+  getReferrerPermissions,
+} from '../background/helpers'
 
 let optionsReady = false
 
@@ -47,6 +57,17 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
   const apiKey = apiKeyInput?.value?.trim() ?? ''
 
+  const serverPortInput =
+    document.querySelector<HTMLInputElement>('#serverPort')
+  const serverPortText = serverPortInput?.value?.trim() ?? ''
+  const serverPort = parseServerPort(serverPortText)
+  if (serverPortText && serverPort === undefined) {
+    serverPortInput?.setCustomValidity('Enter a port between 1 and 65535')
+    serverPortInput?.reportValidity()
+    return
+  }
+  serverPortInput?.setCustomValidity('')
+
   const profileNameInput =
     document.querySelector<HTMLInputElement>('#profileName')
   const profileName = profileNameInput?.value ?? ''
@@ -54,6 +75,9 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const referrerInput =
     document.querySelector<HTMLInputElement>('#referrerEnabled')
   const referrerEnabled = referrerInput?.checked ?? false
+  const stripUrlPathInput =
+    document.querySelector<HTMLInputElement>('#stripUrlPath')
+  const stripUrlPath = stripUrlPathInput?.checked ?? false
 
   const form = e.target as HTMLFormElement
   const button = form.querySelector<HTMLButtonElement>('button')
@@ -74,10 +98,24 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
       // Drop the optional permission again so the extension keeps only what
       // it uses. Ignore failures: the setting alone already disables it.
       await browser.permissions
-        .remove(getReferrerPermissions())
+        ?.remove(getReferrerPermissions())
         .catch((error) =>
           console.debug('Could not remove referrer permission:', error),
         )
+    }
+    await setStripUrlPath(stripUrlPath)
+    // Drop the last heartbeat only when the effective destination changes,
+    // not when switching between blank and an explicit default port.
+    if (
+      serverBaseUrl(serverPort, config.isDevelopment) !==
+      serverBaseUrl(await getServerPort(), config.isDevelopment)
+    ) {
+      await browser.storage.local.remove('heartbeatData')
+    }
+    if (serverPort !== undefined) {
+      await setServerPort(serverPort)
+    } else {
+      await browser.storage.local.remove('serverPort')
     }
     if (apiKey) {
       await setApiKey(apiKey)
@@ -123,7 +161,10 @@ function onReferrerToggle(e: Event): void {
 
 async function restoreOptions(): Promise<void> {
   try {
-    const browserName = await getBrowserName()
+    // Before the first heartbeat nothing is stored yet (on Firefox, until
+    // consent is given). Show the detected browser instead of the dropdown's
+    // first option, which Save would otherwise persist as an explicit choice.
+    const browserName = (await getBrowserName()) || (await getBrowser())
     const browserSelect = document.querySelector<HTMLSelectElement>('#browser')
     const customInput =
       document.querySelector<HTMLInputElement>('#customBrowser')
@@ -167,6 +208,19 @@ async function restoreOptions(): Promise<void> {
         (await browser.permissions.contains(getReferrerPermissions()))
     }
 
+    const stripUrlPathInput =
+      document.querySelector<HTMLInputElement>('#stripUrlPath')
+    if (stripUrlPathInput) {
+      stripUrlPathInput.checked = await getStripUrlPath()
+    }
+
+    const serverPort = await getServerPort()
+    const serverPortInput =
+      document.querySelector<HTMLInputElement>('#serverPort')
+    if (serverPortInput && serverPort !== undefined) {
+      serverPortInput.value = String(serverPort)
+    }
+
     const apiKey = await getApiKey()
     const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
     if (apiKeyInput && apiKey !== undefined) {
@@ -178,6 +232,23 @@ async function restoreOptions(): Promise<void> {
   }
 }
 
+// The desktop hint points at a config file that does not exist on Android, so
+// point mobile users at the on-device ActivityWatch app instead.
+async function updateApiKeyHintForPlatform(): Promise<void> {
+  const hint = document.querySelector<HTMLElement>('#apiKeyHint')
+  if (!hint) return
+
+  try {
+    const platform = await browser.runtime.getPlatformInfo()
+    if (platform.os === 'android') {
+      hint.textContent =
+        'Found in ActivityWatch for Android under Misc > API Authentication'
+    }
+  } catch (error) {
+    console.error('Failed to read platform info:', error)
+  }
+}
+
 async function initializeOptions(): Promise<void> {
   const button = document.querySelector<HTMLButtonElement>(
     'button[type="submit"]',
@@ -186,6 +257,9 @@ async function initializeOptions(): Promise<void> {
 
   try {
     await restoreOptions()
+    // Await the hint so the form is not enabled with the desktop wording still
+    // showing on Android (the lookup used to be fired and forgotten).
+    await updateApiKeyHintForPlatform()
     optionsReady = true
     if (button) button.disabled = false
   } catch (error) {
@@ -208,6 +282,13 @@ document
 document
   .querySelector('#referrerEnabled')
   ?.addEventListener('change', onReferrerToggle)
+// A rejected port sets a custom validity error; clear it on edit, or the
+// browser keeps blocking submit before saveOptions can run again.
+document
+  .querySelector<HTMLInputElement>('#serverPort')
+  ?.addEventListener('input', (e) =>
+    (e.target as HTMLInputElement).setCustomValidity(''),
+  )
 const form = document.querySelector('form')
 if (form) {
   form.addEventListener('submit', (e: Event) => {

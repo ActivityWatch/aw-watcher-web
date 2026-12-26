@@ -5,11 +5,13 @@ import {
   getTabGroup,
   getTabReferrer,
   getTabs,
+  sanitizeUrl,
 } from './helpers'
 import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import { getBucketId, sendHeartbeat } from './client'
 import {
+  getStripUrlPath,
   getEnabled,
   getHeartbeatData,
   getProfileName,
@@ -94,8 +96,9 @@ async function heartbeat(
   // data URI).  Over thousands of heartbeats the retained Tab references
   // cause unbounded memory growth (see #222).
   const { id, url, title, audible, incognito, groupId } = tab
+  const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
-    url: decodeURL(url),
+    url: decodeURL(stripUrlPath ? sanitizeUrl(url) : url),
     title,
     audible: audible ?? false,
     incognito,
@@ -109,7 +112,9 @@ async function heartbeat(
   // fixed for the lifetime of a document, so it does not split events.
   if (id !== undefined && (await getReferrerEnabled())) {
     const referrer = await getTabReferrer(id, url)
-    if (referrer) data.referrer = decodeURL(referrer)
+    if (referrer) {
+      data.referrer = decodeURL(stripUrlPath ? sanitizeUrl(referrer) : referrer)
+    }
   }
   // Likewise only set when the tab is in a Chromium tab group. Runs inside the
   // heartbeat queue, so the lookup cannot reorder sends.
@@ -119,6 +124,14 @@ async function heartbeat(
     data.tab_group_color = group.color
   }
   const previousData = await getHeartbeatData()
+  if (previousData && stripUrlPath) {
+    previousData.url = decodeURL(sanitizeUrl(previousData.url as string))
+    if (previousData.referrer) {
+      previousData.referrer = decodeURL(
+        sanitizeUrl(previousData.referrer as string),
+      )
+    }
+  }
   if (previousData && !deepEqual(previousData, data)) {
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,
@@ -158,10 +171,31 @@ function snapshotTab(tab: TabWithGroup): HeartbeatTab {
   }
 }
 
+// Start the tab and tab-count lookups when the event fires, not when its queued
+// task runs. While the server is slow or down, sendHeartbeat's retries hold the
+// queue, so a task can run long after its event; reading the tab then would
+// attach the tab active at that later moment to the event's timestamp (#284).
+// The tab is snapshotted so a long backlog does not retain full Tab objects.
+function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
+  const lookup = Promise.all([
+    tab.then((t) => (t ? snapshotTab(t) : undefined)),
+    getTabs().then((tabs) => tabs.length),
+  ])
+  // Awaited inside the queued task; avoid an unhandled rejection until then.
+  lookup.catch(() => undefined)
+  return lookup
+}
+
 // Call this before starting asynchronous work so queue order matches event
 // order.
 function queueHeartbeat(task: () => Promise<void>) {
-  const queuedHeartbeat = heartbeatQueue.then(task)
+  // Preserve the consent state when this event arrives, even if the queue is
+  // blocked until after tracking resumes. heartbeat() also checks before send.
+  const enabledAtEventTime = getEnabled()
+  enabledAtEventTime.catch(() => undefined)
+  const queuedHeartbeat = heartbeatQueue.then(async () => {
+    if (await enabledAtEventTime) await task()
+  })
 
   // Keep processing later heartbeats if one fails, while still returning the
   // original rejection to the caller.
@@ -184,12 +218,12 @@ export const heartbeatAlarmListener =
     if (alarm.name !== config.heartbeat.alarmName) return
 
     const now = new Date()
+    const lookup = lookupTabAtEventTime(getActiveWindowTab())
     await queueHeartbeat(async () => {
-      const activeWindowTab = await getActiveWindowTab()
+      const [activeWindowTab, tabCount] = await lookup
       if (!activeWindowTab) return
-      const tabs = await getTabs()
       console.debug('Sending heartbeat for alarm', activeWindowTab.url)
-      await heartbeat(client, activeWindowTab, tabs.length, now)
+      await heartbeat(client, activeWindowTab, tabCount, now)
     })
   }
 
@@ -197,11 +231,11 @@ export const tabActivatedListener =
   (client: AWClient) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
     const now = new Date()
+    const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
-      const tab = await getTab(activeInfo.tabId)
-      const tabs = await getTabs()
-      console.debug('Sending heartbeat for tab activation', tab.url)
-      await heartbeat(client, tab, tabs.length, now)
+      const [tab, tabCount] = await lookup
+      console.debug('Sending heartbeat for tab activation', tab?.url)
+      await heartbeat(client, tab, tabCount, now)
     })
   }
 
@@ -215,16 +249,21 @@ export const tabUpdatedListener =
     if (
       changeInfo.url === undefined &&
       changeInfo.title === undefined &&
+      changeInfo.audible === undefined &&
       changeInfo.groupId === undefined
     ) {
       return
     }
+    if (tab.active === false) return
 
     const now = new Date()
     const tabSnapshot = snapshotTab(tab)
+    // Resolve foreground eligibility at event time, even if a send holds the queue.
+    const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
+    // A paused event can be dropped without ever awaiting this lookup.
+    activeTabId.catch(() => undefined)
     await queueHeartbeat(async () => {
-      const activeWindowTab = await getActiveWindowTab()
-      if (activeWindowTab?.id !== tabId) return
+      if ((await activeTabId) !== tabId) return
 
       const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update', tabSnapshot.url)

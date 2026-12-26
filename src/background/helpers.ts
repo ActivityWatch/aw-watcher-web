@@ -5,29 +5,7 @@ import {
   getBrowserNameUserSelected,
   setBrowserName,
 } from '../storage'
-
-// Firefox forks share Firefox's userAgent (that's how they run Firefox
-// extensions unchanged), so UA-based detection cannot distinguish them.
-// browser.runtime.getBrowserInfo() is a Firefox-only API that returns
-// {name, vendor, version, buildID} and is overridden by most forks to
-// reflect their own brand (e.g. Floorp reports name: "Floorp"). Notably,
-// Zen keeps name: "Firefox" for web compatibility and instead exposes a
-// separate `zen` info field, so we check that field first. We use it to
-// refine 'firefox' into a specific fork name when aw-webui's queries.ts
-// has a dedicated entry for it (browser_appnames +
-// browser_appname_regex). Forks not listed below (librewolf, waterfox, …)
-// fall through and keep using the firefox bucket, which already covers
-// them via the firefox regex.
-const FIREFOX_FORK_BUCKETS: Record<string, string> = {
-  zen: 'zen',
-  floorp: 'floorp',
-}
-
-// Zen deliberately reports name: "Firefox" (see comment above) and adds a
-// `zen` field instead; check it before the generic name matching.
-function zenVersionFromInfo(info: any): string | undefined {
-  return typeof info?.zen?.version === 'string' ? info.zen.version : undefined
-}
+import { forkBucketFromBrowserInfo } from './browserFork'
 
 async function refineFirefoxFork(): Promise<string> {
   // getBrowserInfo is Firefox-only; missing on Chromium and on Firefox < 51.
@@ -35,13 +13,7 @@ async function refineFirefoxFork(): Promise<string> {
   if (typeof getBrowserInfo !== 'function') return 'firefox'
   try {
     const info = await getBrowserInfo.call(browser.runtime)
-    const zenVersion = zenVersionFromInfo(info)
-    if (zenVersion) return 'zen'
-    const name = (info?.name || '').toLowerCase()
-    for (const key of Object.keys(FIREFOX_FORK_BUCKETS)) {
-      if (name.includes(key)) return FIREFOX_FORK_BUCKETS[key]
-    }
-    return 'firefox'
+    return forkBucketFromBrowserInfo(info)
   } catch {
     return 'firefox'
   }
@@ -192,6 +164,9 @@ export const getTabReferrer = async (
 }
 
 export function emitNotification(title: string, message: string) {
+  // Safari web extensions do not implement the notifications API. Throwing
+  // here would abort the heartbeat being sent and leave the sync status stuck.
+  if (!browser.notifications?.create) return
   browser.notifications.create({
     type: 'basic',
     iconUrl: browser.runtime.getURL('logo-128.png'),
@@ -269,4 +244,15 @@ export async function logHttpError<T extends Error>(error: T) {
   } else {
     console.error('Unexpected error', error)
   }
+}
+
+export function sanitizeUrl(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return url
+  }
+  if (parsed.host === '') return parsed.protocol
+  return `${parsed.protocol}//${parsed.host}/`
 }

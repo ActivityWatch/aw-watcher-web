@@ -22,6 +22,7 @@ vi.mock('webextension-polyfill', () => ({
     storage: {
       onChanged: { addListener: mocks.changed },
       local: { set: mocks.set },
+      managed: { get: async () => ({}) },
     },
     alarms: { create: vi.fn(), onAlarm: { addListener: mocks.alarm } },
     tabs: {
@@ -49,7 +50,7 @@ vi.mock('../src/background/heartbeat', () => ({
   tabUpdatedListener: vi.fn(),
 }))
 vi.mock('../src/storage', () => ({
-  getConsentStatus: vi.fn(),
+  getConsentStatus: async () => ({ consent: true }),
   getHostname: mocks.hostname,
   setBaseUrl: async () => {},
   setConsentStatus: vi.fn(),

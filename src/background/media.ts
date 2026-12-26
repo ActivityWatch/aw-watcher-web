@@ -1,8 +1,8 @@
 import browser from 'webextension-polyfill'
 import type { AWClient, IEvent } from 'aw-client'
 import config from '../config'
-import { getActiveWindowTab, getBrowser } from './helpers'
-import { getHostname, getProfileName } from '../storage'
+import { getActiveWindowTab, getBrowser, sanitizeUrl } from './helpers'
+import { getHostname, getProfileName, getStripUrlPath } from '../storage'
 import { decodeURL } from './url'
 
 interface AudibleTab {
@@ -120,6 +120,9 @@ export function createMediaCapture(client: AWClient) {
       // Timestamp the observation, not the queue time: a sample delayed behind
       // an earlier heartbeat must not be backdated to when it was enqueued.
       const observedAt = nowOverride ?? new Date()
+      // Same rule as foreground heartbeats: with 'Strip URL path' on, store only
+      // scheme://host:port/ so tokens and private paths never reach the bucket.
+      const stripUrlPath = await getStripUrlPath()
       const tabs: AudibleTab[] = audible
         .filter(
           (tab) =>
@@ -133,7 +136,7 @@ export function createMediaCapture(client: AWClient) {
         )
         .map((tab) => ({
           tabId: tab.id!,
-          url: decodeURL(tab.url!),
+          url: decodeURL(stripUrlPath ? sanitizeUrl(tab.url!) : tab.url!),
           title: tab.title!,
         }))
         .sort((a, b) => a.tabId - b.tabId)

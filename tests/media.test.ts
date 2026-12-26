@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   browser: vi.fn(),
   hostname: vi.fn(),
   profile: vi.fn(),
+  strip: vi.fn(),
 }))
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -17,13 +18,18 @@ vi.mock('webextension-polyfill', () => ({
     },
   },
 }))
-vi.mock('../src/background/helpers', () => ({
+vi.mock('../src/background/helpers', async (importActual) => ({
   getActiveWindowTab: mocks.active,
   getBrowser: mocks.browser,
+  // Real implementation: the strip test must use the production URL rule.
+  sanitizeUrl: (
+    await importActual<typeof import('../src/background/helpers')>()
+  ).sanitizeUrl,
 }))
 vi.mock('../src/storage', () => ({
   getHostname: mocks.hostname,
   getProfileName: mocks.profile,
+  getStripUrlPath: mocks.strip,
 }))
 vi.mock('../src/background/url', () => ({ decodeURL: (url: string) => url }))
 
@@ -54,6 +60,7 @@ beforeEach(() => {
   ])
   mocks.browser.mockResolvedValue('firefox')
   mocks.hostname.mockResolvedValue('host')
+  mocks.strip.mockResolvedValue(false)
   client = {
     heartbeat: vi.fn().mockResolvedValue(undefined),
     ensureBucket: vi.fn().mockResolvedValue(undefined),
@@ -79,6 +86,20 @@ describe('audible set capture', () => {
           ],
         },
       },
+    ])
+  })
+
+  it('stores only scheme://host:port/ when Strip URL path is on, like foreground heartbeats', async () => {
+    mocks.strip.mockResolvedValue(true)
+    mocks.query.mockResolvedValue([
+      tab(18, { url: 'https://example.com/watch?v=secret&token=abc#t=1' }),
+      tab(19, { url: 'http://localhost:5600/private/page' }),
+    ])
+    const media = createMediaCapture(client as any)
+    await media.sample(new Date('2026-10-03T09:00:00Z'))
+    expect(client.heartbeat.mock.calls[0][2].data.tabs).toEqual([
+      { tabId: 18, url: 'https://example.com/', title: 'Tab 18' },
+      { tabId: 19, url: 'http://localhost:5600/', title: 'Tab 19' },
     ])
   })
 

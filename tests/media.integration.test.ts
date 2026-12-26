@@ -15,10 +15,12 @@ vi.mock('webextension-polyfill', () => ({
 vi.mock('../src/background/helpers', () => ({
   getActiveWindowTab: async () => undefined,
   getBrowser: async () => 'integration',
+  sanitizeUrl: (url: string) => url,
 }))
 vi.mock('../src/storage', () => ({
   getHostname: async () => 'test',
   getProfileName: async () => undefined,
+  getStripUrlPath: async () => false,
 }))
 import { createMediaCapture } from '../src/background/media'
 

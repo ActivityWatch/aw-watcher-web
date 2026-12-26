@@ -93,6 +93,9 @@ function startBackground({
                     removeListener: (listener) =>
                         storageListeners.delete(listener),
                 },
+                async remove(keys) {
+                    for (const key of [keys].flat()) delete state[key]
+                },
             },
         },
         tabs: {
@@ -124,7 +127,9 @@ function startBackground({
         },
         './client': {
             getClient: () => ({ baseURL: 'http://synthetic.invalid' }),
-            async loadClientSettings() {},
+            async loadClientSettings() {
+                return { url: 'http://synthetic.invalid', source: 'default' }
+            },
             async detectHostname() {
                 return 'synthetic-host'
             },

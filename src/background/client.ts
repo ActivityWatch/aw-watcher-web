@@ -3,7 +3,11 @@ import config from '../config'
 import { AWClient, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { serverBaseUrl } from './serverUrl'
+import {
+  discoverServerBaseUrl,
+  type FetchLike,
+  type ServerDiscoveryResult,
+} from './serverUrl'
 import {
   getApiKey,
   getHostname,
@@ -15,16 +19,27 @@ import {
 export const getClient = () =>
   new AWClient('aw-client-web', { testing: config.isDevelopment })
 
-export const loadApiKey = async (client: AWClient) => {
-  client.token = await getApiKey()
-}
+const localFetch: FetchLike = (url, init) => fetch(url, init)
 
 /** Apply stored settings (API key, server port) before the client is used. */
-export const loadClientSettings = async (client: AWClient) => {
+export const loadClientSettings = async (
+  client: AWClient,
+): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
-  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  let apiKey = await getApiKey()
+  const result = await discoverServerBaseUrl(
+    port,
+    config.isDevelopment,
+    localFetch,
+  )
+  // A server found on a fallback port is whoever bound that port first, and
+  // nothing it answers can prove it holds this key, so it never gets the key.
+  // To send the key to a server on a fallback port, set that port in settings.
+  if (result.source === 'discovered') apiKey = undefined
+  client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
-  await loadApiKey(client)
+  client.token = apiKey
+  return result
 }
 
 // TODO: We might want to get the hostname somehow, maybe like this:

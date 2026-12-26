@@ -14,6 +14,7 @@ import {
 } from './client'
 import { getIsConsentRequired, installAction } from './consent'
 import {
+  getBaseUrl,
   getConsentStatus,
   getHostname,
   setBaseUrl,
@@ -43,7 +44,41 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-const clientReady = loadClientSettings(client)
+let serverResolved = false
+let discoveryInFlight: Promise<void> | null = null
+// Tab events come many times per page load. While no server answers, look for one at
+// most this often, so they don't each wait for (and send) six probes.
+const DISCOVERY_RETRY_MS = 30_000
+let nextDiscoveryAt = 0
+
+/**
+ * Resolve the server URL and load settings. If no server answered at startup
+ * (e.g. browser launched before aw-tauri), later events retry discovery until
+ * a server responds.
+ */
+function ensureClientReady(): Promise<void> {
+  if (serverResolved) return Promise.resolve()
+  if (discoveryInFlight) return discoveryInFlight
+  if (Date.now() < nextDiscoveryAt) return Promise.resolve()
+  discoveryInFlight = loadClientSettings(client)
+    .then(async (result) => {
+      serverResolved = result.source !== 'unresolved'
+      nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
+      // The last heartbeat belongs to the server it went to. Drop it when discovery
+      // switches servers, as the settings page does, so heartbeat() doesn't replay a
+      // stale page into the new one.
+      if ((await getBaseUrl()) !== client.baseURL) {
+        await browser.storage.local.remove('heartbeatData')
+      }
+      await setBaseUrl(client.baseURL)
+    })
+    .finally(() => {
+      discoveryInFlight = null
+    })
+  return discoveryInFlight
+}
+
+const clientReady = ensureClientReady()
 // Start the consent check at module load, not inside onInstalled: startup and
 // browser events can run before that listener finishes (or even starts).
 const consentReady = (async () => {
@@ -93,22 +128,24 @@ console.debug('Creating alarms and tab listeners')
 browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
+// The listeners wait for the server themselves, after they have noted what the
+// event was about: waiting here would let a page seen while paused be sent once
+// tracking resumes. Consent is settled first, so the pause is already in effect.
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await Promise.all([clientReady, consentReady])
-  return heartbeatAlarmListener(client)(alarm)
+  await consentReady
+  return heartbeatAlarmListener(client, ensureClientReady)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await Promise.all([clientReady, consentReady])
-  return tabActivatedListener(client)(activeInfo)
+  await consentReady
+  return tabActivatedListener(client, ensureClientReady)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await Promise.all([clientReady, consentReady])
-  return tabUpdatedListener(client)(tabId, changeInfo, tab)
+  await consentReady
+  return tabUpdatedListener(client, ensureClientReady)(tabId, changeInfo, tab)
 })
 
 console.debug('Setting base url')
 Promise.all([clientReady, consentReady])
-  .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),
   )

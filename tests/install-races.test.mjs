@@ -58,6 +58,9 @@ function storageArea(state) {
             )
             setTimeout(() => listeners.forEach((l) => l(changes)), 0)
         },
+        async remove(keys) {
+            for (const key of [keys].flat()) delete state[key]
+        },
         onChanged: {
             addListener: (l) => listeners.add(l),
             removeListener: (l) => listeners.delete(l),
@@ -140,6 +143,12 @@ async function installAndSendInitialHeartbeat(getInfo) {
             emitNotification() {},
             getBrowser: async () => 'chrome',
             logHttpError() {},
+        },
+        './serverUrl': {
+            discoverServerBaseUrl: async () => ({
+                url: 'http://synthetic.invalid',
+                source: 'default',
+            }),
         },
         '../storage': storage,
     })

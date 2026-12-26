@@ -6,7 +6,12 @@ import {
   tabActivatedListener,
   tabUpdatedListener,
 } from './heartbeat'
-import { getClient, detectHostname, loadApiKey } from './client'
+import {
+  getClient,
+  detectHostname,
+  loadClientSettings,
+  trackHostnameLookup,
+} from './client'
 import { getIsConsentRequired, installAction } from './consent'
 import {
   getConsentStatus,
@@ -29,7 +34,7 @@ async function autodetectHostname(client: ReturnType<typeof getClient>) {
   if (hostname === undefined) {
     const detectedHostname = await detectHostname(client)
     if (detectedHostname !== undefined) {
-      setHostname(detectedHostname)
+      await setHostname(detectedHostname)
     }
   }
 }
@@ -39,9 +44,13 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-const clientReady = loadApiKey(client)
+const clientReady = loadClientSettings(client)
 
 browser.runtime.onInstalled.addListener(async ({ reason }) => {
+  // Start before enabling, so every heartbeat sent once enabled waits for it.
+  const hostnameDetected = trackHostnameLookup(
+    clientReady.then(() => autodetectHostname(client)),
+  )
   const { consent } = await getConsentStatus()
   const isConsentRequired = await getConsentRequired()
   if (installAction(isConsentRequired, consent) === 'enable') {
@@ -63,8 +72,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     })
   }
 
-  await clientReady
-  await autodetectHostname(client)
+  await hostnameDetected
 })
 
 console.debug('Creating alarms and tab listeners')
@@ -98,6 +106,8 @@ clientReady
 /**
  * Keep the service worker alive using Offscreen API to prevent Chrome's termination.
  */
+let creating: Promise<void> | null = null // A global promise to avoid concurrency issues
+
 async function setupOffscreen() {
   const _chrome = (globalThis as any).chrome
   if (typeof _chrome === 'undefined' || !_chrome.offscreen) return
@@ -105,12 +115,19 @@ async function setupOffscreen() {
   if (await _chrome.offscreen.hasDocument()) return
 
   try {
-    await _chrome.offscreen.createDocument({
-      url: 'src/offscreen.html',
-      reasons: ['BLOBS'],
-      justification: 'Keep service worker alive for heartbeat packets',
-    })
+    if (creating) {
+      await creating
+    } else {
+      creating = _chrome.offscreen.createDocument({
+        url: 'src/offscreen.html',
+        reasons: ['BLOBS'],
+        justification: 'Keep service worker alive for heartbeat packets',
+      })
+      await creating
+      creating = null
+    }
   } catch (e) {
+    creating = null
     console.error('Failed to create offscreen document:', e)
   }
 }

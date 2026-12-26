@@ -40,12 +40,14 @@ const STUB_STORAGE = `
 export const state = {
   enabled: true,
   profile: undefined,
+  stripUrlPath: false,
   heartbeatData: undefined,
   browserName: 'chrome',
   browserNameUserSelected: false,
 }
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
+export const getStripUrlPath = async () => state.stripUrlPath
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
@@ -85,7 +87,8 @@ const MODULE_MAP = {
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
-    'punycode.js': pathToFileURL(require.resolve('punycode.js')).href,
+    'punycode.js': pathToFileURL(require.resolve('punycode.js/punycode.es6.js'))
+        .href,
 }
 
 function transpile(source, fileName) {
@@ -218,6 +221,7 @@ beforeEach(() => {
     Object.assign(storage.state, {
         enabled: true,
         profile: undefined,
+        stripUrlPath: false,
         heartbeatData: undefined,
     })
     browser.state.tabs = []
@@ -366,7 +370,24 @@ test('a tab update that changes only the group triggers a heartbeat', async () =
     assert.equal(client.sent.length, 3)
 })
 
-test('tab updates without url, title or group changes are ignored', async () => {
+test('starting and stopping audio on the active tab sends both transitions', async () => {
+    const tab = useTab(makeTab())
+    const onUpdated = heartbeat.tabUpdatedListener(CLIENT)
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    tab.audible = true
+    await onUpdated(tab.id, { audible: true }, tab)
+    tab.audible = false
+    await onUpdated(tab.id, { audible: false }, tab)
+
+    // Each transition closes the previous heartbeat before sending the new state.
+    assert.deepEqual(
+        sentData().map((data) => data.audible),
+        [false, false, true, true, false],
+    )
+})
+
+test('tab updates that only change the loading status are ignored', async () => {
     const tab = useTab(makeTab({ groupId: 7 }))
     await heartbeat.sendInitialHeartbeat(CLIENT)
 
@@ -450,4 +471,73 @@ test('slow group lookups keep overlapping updates in event order', async () => {
         tab_group: 'Second',
         tab_group_color: 'red',
     })
+})
+
+test('stripUrlPath records only scheme, host and port', async () => {
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ url: 'https://user:pw@example.com:8443/a?q=1#x' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [
+        { ...BASE, url: 'https://example.com:8443/' },
+    ])
+})
+
+test('stripUrlPath still decodes punycode hosts', async () => {
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ url: 'https://xn--bcher-kva.example/books?id=1' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [{ ...BASE, url: 'https://bücher.example/' }])
+})
+
+test('turning stripUrlPath on also strips the page that was open before', async () => {
+    useTab(makeTab({ url: 'https://example.com/a?b=c#d' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    client.sent.length = 0
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ id: 2, url: 'https://other.example/x?y=z#w' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(
+        sentData().map(({ url }) => url),
+        ['https://example.com/', 'https://other.example/'],
+    )
+})
+
+test('full URL is kept when stripUrlPath is off', async () => {
+    useTab(makeTab({ url: 'https://example.com/a?q=1' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [
+        { ...BASE, url: 'https://example.com/a?q=1' },
+    ])
+})
+
+test('sanitizeUrl keeps scheme, host and non-default port', () => {
+    const { sanitizeUrl } = helpers
+    assert.equal(
+        sanitizeUrl('https://example.com/a/b?q=secret#frag'),
+        'https://example.com/',
+    )
+    assert.equal(
+        sanitizeUrl('http://localhost:5600/#/timeline'),
+        'http://localhost:5600/',
+    )
+    assert.equal(
+        sanitizeUrl('https://example.com:443/x'),
+        'https://example.com/',
+    )
+    assert.equal(
+        sanitizeUrl('https://user:pass@example.com:8443/x'),
+        'https://example.com:8443/',
+    )
+    assert.equal(sanitizeUrl('http://[::1]:3000/app'), 'http://[::1]:3000/')
+    assert.equal(
+        sanitizeUrl('https://xn--bcher-kva.example/path'),
+        'https://xn--bcher-kva.example/',
+    )
+})
+
+test('sanitizeUrl collapses host-less URLs to their scheme', () => {
+    const { sanitizeUrl } = helpers
+    assert.equal(sanitizeUrl('about:preferences'), 'about:')
+    assert.equal(sanitizeUrl('file:///home/me/secret.pdf'), 'file:')
+    assert.equal(sanitizeUrl('not a url'), 'not a url')
 })

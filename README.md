@@ -7,12 +7,14 @@ A cross-browser WebExtension that serves as a web browser watcher for [ActivityW
 
 It enables detailed browser tracking by recording the active tab's title, URL,
 audible state, and incognito state. Without it, ActivityWatch can usually only
-see the browser window title from desktop window watchers.
+see the browser window title from desktop window watchers. A change in the active
+tab's audible state triggers a heartbeat.
 
-On Chromium browsers, grouped tabs also include optional `tab_group` (the group
-name, including an empty name) and `tab_group_color` fields. This uses the
-`tabGroups` permission. Ungrouped tabs and browsers without that API omit both
-fields. Group names and colors are sampled with each heartbeat, so renaming a
+Grouped tabs can include optional `tab_group` (the group name, including an empty
+name) and `tab_group_color` fields. This needs the `tabGroups` permission, which
+the extension does not currently request, so no browser records them today: Chrome
+turns an installed extension off when an update adds that permission, until the
+user accepts it. Ungrouped tabs and browsers without that API omit both fields. Group names and colors are sampled with each heartbeat, so renaming a
 group appears by the next normal heartbeat; moving a tab between groups also
 triggers an update. As with tab titles and URLs, group names may contain sensitive
 information and are recorded in your local ActivityWatch data. These fields capture
@@ -30,6 +32,17 @@ Install from official stores:
 - [Chrome Web Store][chrome]
 - [Firefox Add-ons][firefox]
 
+#### Firefox for Android
+
+Firefox for Android 120 and newer is supported. When using the extension with
+ActivityWatch for Android, copy the key from **Misc > API Authentication** into
+the extension settings. Events are then written to the on-device ActivityWatch
+server at `127.0.0.1:5600`.
+
+The Android extension records browser tab activity. Desktop-only signals such
+as application focus and system AFK state come from separate ActivityWatch
+watchers and are not available from the browser extension.
+
 ### Development Build
 
 Download the latest development build from our [GitHub Actions][gh-actions]:
@@ -42,6 +55,10 @@ Download the latest development build from our [GitHub Actions][gh-actions]:
 >
 > - GitHub login is required to download artifacts
 > - These builds are unsigned and require developer mode/settings
+
+### Settings
+
+Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), and on Firefox for Android, which has no options page UI, the settings page opens in a new tab instead.
 
 ### Firefox Enterprise Policy
 

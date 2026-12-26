@@ -12,6 +12,7 @@ import {
   getHostname,
   getProfileName,
 } from '../storage'
+import { createSettingsOpener } from './settings'
 
 function setConnected(connected: boolean | undefined) {
   const connectedColor = connected ? '#00AA00' : '#FF0000'
@@ -118,9 +119,30 @@ function domListeners() {
   const settingsButton = document.getElementById('settings-btn')
   if (!(settingsButton instanceof HTMLAnchorElement))
     throw Error('Settings button is not a link')
-  settingsButton.addEventListener('click', () => {
-    browser.runtime.openOptionsPage()
+  const openSettings = createSettingsOpener(getPlatformOs, {
+    openOptionsPage: browser.runtime.openOptionsPage,
+    getURL: (path) => browser.runtime.getURL(path),
+    createTab: (properties) => browser.tabs.create(properties),
   })
+  settingsButton.addEventListener('click', (event) => {
+    event.preventDefault()
+    void openSettings().catch((error) =>
+      console.error('Failed to open settings page:', error),
+    )
+  })
+}
+
+async function getPlatformOs(): Promise<string | undefined> {
+  try {
+    const platform = await browser.runtime.getPlatformInfo()
+    return platform.os
+  } catch (error) {
+    console.warn(
+      'Could not read platform info, opening settings in a tab:',
+      error,
+    )
+    return undefined
+  }
 }
 
 async function initSupportNudge() {

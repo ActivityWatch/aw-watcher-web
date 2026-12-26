@@ -18,6 +18,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
     let previous
     let now = 1700000000000
     let failingOperation
+    let stripUrlPath = false
     class Clock extends Date {
         constructor(...args) {
             super(...(args.length ? args : [now]))
@@ -40,6 +41,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         },
         getProfileName: async () => '',
         getCaptureExclusions: async () => rules,
+        getStripUrlPath: async () => stripUrlPath,
     }
     const mocks = {
         'webextension-polyfill': {},
@@ -110,6 +112,11 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         })
         return exports
     }
+    // The real sanitizeUrl; the other helpers stay doubles.
+    mocks['./browserFork'] = {}
+    mocks['./helpers'].sanitizeUrl = load(
+        path.join(root, 'src/background/helpers.ts'),
+    ).sanitizeUrl
     const heartbeat = load(path.join(root, 'src/background/heartbeat.ts'))
     return {
         sent,
@@ -117,6 +124,9 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         rules,
         advance(ms) {
             now += ms
+        },
+        stripPaths() {
+            stripUrlPath = true
         },
         failNext(operation) {
             failingOperation = operation
@@ -239,6 +249,45 @@ test('new rules exclude remembered data before previous-payload logging/replay',
     assert.equal(h.sent.length, 2)
     assert.equal(h.sent[1].data.url, 'https://other.example/')
     assert.ok(!h.logs.join('\n').includes('allowed.example'))
+    assert.equal(h.sent[1].pulsetime, 0)
+})
+
+test('URL-prefix rules see the full URL when paths are stripped', async () => {
+    const h = harness({
+        hostnames: [],
+        urlPrefixes: ['https://site.example/private/'],
+    })
+    h.stripPaths()
+    h.setTab('https://site.example/private/page', 'Secret')
+    await h.tick()
+    assert.equal(h.sent.length, 0)
+    h.setTab('https://site.example/public', 'Public')
+    await h.tick()
+    assert.equal(h.sent.length, 1)
+    assert.equal(h.sent[0].data.url, 'https://site.example/')
+})
+
+test('closing before an exclusion strips a path remembered before stripping was on', async () => {
+    const h = harness({ hostnames: ['private.example'], urlPrefixes: [] })
+    await h.tick()
+    h.stripPaths()
+    h.logs.length = 0
+    h.setTab('https://private.example/secret', 'Secret')
+    await h.tick()
+    assert.equal(h.sent.length, 2)
+    assert.equal(h.sent[1].data.url, 'https://allowed.example/')
+    assert.ok(!h.logs.join('\n').includes('/page'))
+})
+
+test('a new URL-prefix rule matches a remembered URL before it is stripped', async () => {
+    const h = harness()
+    await h.tick()
+    h.stripPaths()
+    h.rules.urlPrefixes.push('https://allowed.example/page')
+    h.setTab('https://other.example/', 'Other')
+    await h.tick()
+    assert.equal(h.sent.length, 2)
+    assert.equal(h.sent[1].data.url, 'https://other.example/')
     assert.equal(h.sent[1].pulsetime, 0)
 })
 

@@ -51,7 +51,8 @@ function formatHeartbeatLogData(data: IEvent['data']) {
     .join(', ')
 }
 
-// Chromium adds groupId to Tab objects, but webextension-polyfill's types omit it.
+// Chromium and Firefox add groupId to Tab objects, but webextension-polyfill's
+// types omit it.
 type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 
 // Chromium tab group id; -1 or undefined when the tab is not in a group.

@@ -50,36 +50,42 @@ export const getActiveWindowTab = async (): Promise<
   return undefined
 }
 
-// Tab group support from a contributor patch (c487e4d). Tab groups are
-// Chromium-only (chrome.tabGroups). webextension-polyfill does not expose the
-// namespace, so reach for it via the global and treat its absence (Firefox,
-// Safari, older Chrome, or no "tabGroups" permission) as "no group".
+// Tab group support from a contributor patch (c487e4d). webextension-polyfill's
+// types omit the namespace, so reach for it via the global and treat its absence
+// (Safari, Firefox before 139, or no "tabGroups" permission) as "no group".
 export interface TabGroupInfo {
   title: string
   color: string
 }
 
-interface ChromeTabGroup {
+interface BrowserTabGroup {
   title?: string
   color: string
 }
 
-interface ChromeTabGroups {
-  get(groupId: number): Promise<ChromeTabGroup>
+interface TabGroupsApi {
+  get(groupId: number): Promise<BrowserTabGroup>
 }
 
-// Chromium reports this groupId for tabs that are not in a group.
+// Browsers report this groupId for tabs that are not in a group.
 const TAB_GROUP_ID_NONE = -1
 
-const getChromeTabGroups = (): Partial<ChromeTabGroups> | undefined =>
-  (globalThis as { chrome?: { tabGroups?: Partial<ChromeTabGroups> } }).chrome
-    ?.tabGroups
+// Firefox has both globals, but its chrome.tabGroups.get() takes a callback and
+// returns no promise, so "browser" goes first.
+const getTabGroupsApi = (): Partial<TabGroupsApi> | undefined => {
+  type Namespace = { tabGroups?: Partial<TabGroupsApi> }
+  const { browser, chrome } = globalThis as {
+    browser?: Namespace
+    chrome?: Namespace
+  }
+  return browser?.tabGroups ?? chrome?.tabGroups
+}
 
 export const getTabGroup = async (
   groupId: number | undefined,
 ): Promise<TabGroupInfo | undefined> => {
   if (groupId === undefined || groupId === TAB_GROUP_ID_NONE) return undefined
-  const tabGroups = getChromeTabGroups()
+  const tabGroups = getTabGroupsApi()
   if (!tabGroups?.get) return undefined
   try {
     const group = await tabGroups.get(groupId)

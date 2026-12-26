@@ -33,6 +33,11 @@ test('Chrome gets no permission that turns the extension off on update', () => {
     assert.deepEqual(chrome('host_permissions'), ['<all_urls>'])
 })
 
+// Firefox has no warning for "tabGroups", so an update that adds it asks nothing.
+test('Firefox requests tabGroups', () => {
+    assert.ok(template['{{firefox}}.permissions'].includes('tabGroups'))
+})
+
 // A profile that 0.6.1 turned off still counts "tabGroups" as active. Declaring
 // it optional keeps that profile off; leaving it out turns it back on.
 test('Chrome does not declare tabGroups as optional either', () => {

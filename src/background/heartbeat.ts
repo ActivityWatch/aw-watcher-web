@@ -64,20 +64,19 @@ function stripUrlTitle(title: string, url: string): string {
     return title
   }
   if (parsed.port) host += `:${parsed.port}`
+  // Compared as bytes: browsers differ in which escapes they decode, and a URL
+  // may hold bytes that are no valid UTF-8.
   const plain = (text: string) => {
-    const decoded = text.replace(
-      /%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi,
-      (escapes) => {
-        try {
-          return decodeURIComponent(escapes)
-        } catch {
-          return escapes
-        }
-      },
-    )
-    const rest = decoded.toLowerCase().startsWith(parsed.protocol)
-      ? decoded.slice(parsed.protocol.length).replace(/^\/\//, '')
-      : decoded
+    const bytes = text
+      .replace(/[\u0080-\u{10ffff}]/gu, (char) =>
+        String.fromCharCode(...new TextEncoder().encode(char)),
+      )
+      .replace(/%([0-9a-f]{2})/gi, (_, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )
+    const rest = bytes.toLowerCase().startsWith(parsed.protocol)
+      ? bytes.slice(parsed.protocol.length).replace(/^\/\//, '')
+      : bytes
     return rest.replace(/^www\./i, '').replace(/\/$/, '')
   }
   const path = `${parsed.pathname}${parsed.search}${parsed.hash}`

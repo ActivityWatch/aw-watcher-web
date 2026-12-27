@@ -520,6 +520,13 @@ for (const [url, title, expected] of [
         'open.example/s?q=caf%E9 x',
         'open.example',
     ],
+    // The same beside valid UTF-8, and a title with half a surrogate pair.
+    [
+        'https://open.example/caf%E9%C3%A5',
+        'open.example/caf%E9å',
+        'open.example',
+    ],
+    ['https://open.example/a', 'Cut \ud83d', 'Cut \ud83d'],
     // Firefox 159 decodes less.
     [
         'https://open.example/a%20b/%C3%A5?q=x%20y&e=%2F',

@@ -39,14 +39,22 @@ async function savePort(storedPort, input, isDevelopment) {
         seen: ['2026-01-01T00:00:00.000Z'],
         notified: true,
     }
-    const state = { serverPort: storedPort, heartbeatData, sharedBucket }
+    // The names are those in the form, so that only the port can change.
+    const state = {
+        serverPort: storedPort,
+        browserName: 'firefox',
+        hostname: 'synthetic-host',
+        heartbeatData,
+        sharedBucket,
+    }
     let reloads = 0
     const browser = {
         runtime: { reload: () => reloads++ },
         storage: {
             local: {
-                async get(key) {
-                    return { [key]: state[key] }
+                async get(keys) {
+                    const stored = [].concat(keys).filter((k) => k in state)
+                    return Object.fromEntries(stored.map((k) => [k, state[k]]))
                 },
                 async set(values) {
                     Object.assign(state, values)

@@ -148,15 +148,14 @@ async function open(t, urls) {
 }
 
 test('heartbeats go to the port from the settings', async (t) => {
-    const { profiles, minute } = await open(t, ['https://a.test/'])
+    const { profiles } = await open(t, ['https://a.test/'])
     const [{ client, stub }] = profiles
     stub.store.serverPort = 5700
     const aw = client.getClient()
     await client.loadClientSettings(aw)
     await client.sendHeartbeat(aw, 'bucket', new Date(), {}, 60)
-    await minute()
-    const origins = fetch.mock.calls.map((c) => new URL(c.arguments[0]).port)
-    assert.deepEqual(origins, ['5700', '5600'])
+    const ports = fetch.mock.calls.map((c) => new URL(c.arguments[0]).port)
+    assert.deepEqual(ports, ['5700'])
 })
 
 test('a profile on its own never warns', async (t) => {

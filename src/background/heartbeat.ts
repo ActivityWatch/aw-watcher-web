@@ -49,6 +49,56 @@ function decodeURL(url: string): string {
   }
 }
 
+// Browsers title a page that is still loading, or has no title, with its own
+// URL: without scheme, credentials and `www.`, and with some escapes decoded.
+// With "Strip URL path" on, that title would give the path away. Page titles
+// that only mention a URL are left alone.
+function stripUrlTitle(title: string, url: string): string {
+  let parsed: URL
+  let host: string
+  try {
+    parsed = new URL(url)
+    // Without the port, which punycode takes for a part of the last label.
+    host = punycode.toUnicode(parsed.hostname)
+  } catch {
+    return title
+  }
+  if (parsed.port) host += `:${parsed.port}`
+  // Compared as bytes: browsers differ in which escapes they decode, and a URL
+  // may hold bytes that are no valid UTF-8.
+  const plain = (text: string) => {
+    const bytes = text
+      .replace(/[\u0080-\u{10ffff}]/gu, (char) =>
+        String.fromCharCode(...new TextEncoder().encode(char)),
+      )
+      .replace(/%([0-9a-f]{2})/gi, (_, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )
+    const rest = bytes.toLowerCase().startsWith(parsed.protocol)
+      ? bytes.slice(parsed.protocol.length).replace(/^\/\//, '')
+      : bytes
+    return rest.replace(/^www\./i, '').replace(/\/$/, '')
+  }
+  parsed.username = ''
+  parsed.password = ''
+  const { href } = parsed
+  // Nothing to give away. A remembered event comes by here again with its URL
+  // already stripped, and has to stay as the server holds it.
+  if (plain(href) === plain(parsed.host)) return title
+  const forms = [href, href.replace(parsed.host, () => host)]
+  // Chromium titles a local file with its name only.
+  if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')
+  const shown = plain(title)
+  const isUrl = forms.some((form) =>
+    // Chromium cuts a longer URL to 4096 characters, in the middle.
+    title.length < 4096
+      ? plain(form) === shown
+      : plain(form).startsWith(shown.slice(0, 1000)),
+  )
+  // As the browser titles the front page of the same site.
+  return isUrl ? host.replace(/^www\./, '') || parsed.protocol : title
+}
+
 // Stored URLs use Unicode hosts for display. Also re-check the browser's
 // ASCII-host representation so newly added punycode prefixes stop replay.
 function isExcludedUrl(url: string, exclusions: CaptureExclusions): boolean {
@@ -75,7 +125,7 @@ function isExcludedEvent(
 // What both replay paths (the closing heartbeat before an excluded page and the
 // ordinary previous-data send) do with a remembered event: drop a referrer a rule
 // now covers, matched on the raw URL before "Strip URL path" can shorten it past
-// a URL-prefix rule, then shorten url and referrer if stripping is on. Mutates.
+// a URL-prefix rule, then shorten url, title and referrer if stripping is on. Mutates.
 function prepareRememberedEvent(
   data: IEvent['data'],
   exclusions: CaptureExclusions,
@@ -88,6 +138,7 @@ function prepareRememberedEvent(
     delete data.referrer
   }
   if (!stripUrlPath) return
+  data.title = stripUrlTitle(data.title as string, data.url as string)
   data.url = decodeURL(sanitizeUrl(data.url as string))
   if (data.referrer) {
     data.referrer = decodeURL(sanitizeUrl(data.referrer as string))
@@ -200,7 +251,7 @@ async function heartbeat(
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
     url: decodeURL(stripUrlPath ? sanitizeUrl(url) : url),
-    title,
+    title: stripUrlPath ? stripUrlTitle(title, url) : title,
     audible: audible ?? false,
     incognito,
     tabCount: tabCount,

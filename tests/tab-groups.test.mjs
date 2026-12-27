@@ -939,3 +939,58 @@ test('a title set right after an empty one is sent, and the ones after it wait',
         ['Inbox (1)'],
     )
 })
+
+for (const delay of [0, 6000]) {
+    test(`a queued old title cannot throttle a new activation after ${delay}ms`, async (t) => {
+        t.mock.timers.enable({
+            apis: ['Date'],
+            now: Date.parse('2026-12-14T09:00:00Z'),
+        })
+        const tab = useTab(makeTab({ id: 340 + delay, title: 'Old title' }))
+        const other = makeTab({ id: tab.id + 1, title: 'Other tab' })
+        browser.state.tabs.push(other)
+        const entered = deferred()
+        const release = deferred()
+        t.after(() => delete globalThis.originalTitle)
+        globalThis.originalTitle = async (id, url, title) => {
+            if (title === 'Blocking heartbeat') {
+                entered.resolve()
+                await release.promise
+            }
+            return title
+        }
+        const update = heartbeat.tabUpdatedListener(CLIENT)
+        const activate = heartbeat.tabActivatedListener(CLIENT)
+        const pending = [
+            update(
+                tab.id,
+                { audible: true },
+                { ...tab, title: 'Blocking heartbeat' },
+            ),
+        ]
+        await entered.promise
+        pending.push(update(tab.id, { title: tab.title }, { ...tab }))
+        t.mock.timers.tick(delay)
+        browser.state.activeTabId = other.id
+        pending.push(activate({ tabId: other.id, windowId: 1 }))
+        browser.state.activeTabId = tab.id
+        pending.push(activate({ tabId: tab.id, windowId: 1 }))
+        await new Promise((resolve) => setImmediate(resolve))
+        // Let the new activation settle. An activation in another window can
+        // prune its expired marker without changing this window's active tab.
+        t.mock.timers.tick(6000)
+        if (delay) {
+            pending.push(activate({ tabId: other.id, windowId: 2 }))
+        }
+        tab.title = 'Final title'
+        pending.push(update(tab.id, { title: tab.title }, { ...tab }))
+        release.resolve()
+        await Promise.all(pending)
+        assert.equal(sentData().at(-1).title, 'Final title')
+        // The new title still opens a window: subsequent churn is throttled.
+        const count = client.sent.length
+        tab.title = 'Final title (1)'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, count)
+    })
+}

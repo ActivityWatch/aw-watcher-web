@@ -367,20 +367,33 @@ const lastTitleOnlyUpdate = new Map<number, TitleThrottleEntry>()
 // A ticking title costs a few more events per page load, not per hour.
 const TITLE_SETTLE_MS = 5000
 
-const titleContextStart = new Map<number, number>()
+type TitleContext = { start: number }
+const titleContextStart = new Map<number, TitleContext>()
+
+function getTitleContext(tabId: number): TitleContext {
+  let context = titleContextStart.get(tabId)
+  if (!context) {
+    // A title without a navigation/activation is already settled, but still
+    // needs an identity so a queued update cannot outlive a context reset.
+    context = { start: -Infinity }
+    titleContextStart.set(tabId, context)
+  }
+  return context
+}
 
 function startTitleContext(tabId: number, now: Date) {
   lastTitleOnlyUpdate.delete(tabId)
   // Drop expired entries so closed tabs do not accumulate.
-  for (const [id, start] of titleContextStart) {
-    if (now.getTime() - start >= TITLE_SETTLE_MS) titleContextStart.delete(id)
+  for (const [id, context] of titleContextStart) {
+    if (now.getTime() - context.start >= TITLE_SETTLE_MS)
+      titleContextStart.delete(id)
   }
-  titleContextStart.set(tabId, now.getTime())
+  titleContextStart.set(tabId, { start: now.getTime() })
 }
 
 function isTitleSettling(tabId: number, now: Date): boolean {
   const start = titleContextStart.get(tabId)
-  return start !== undefined && now.getTime() - start < TITLE_SETTLE_MS
+  return start !== undefined && now.getTime() - start.start < TITLE_SETTLE_MS
 }
 
 function isTitleThrottled(
@@ -396,10 +409,15 @@ function isTitleThrottled(
   )
 }
 
-function openTitleWindow(tabId: number, url: string | undefined, now: Date) {
-  // The tab got a new title context while this update was queued.
-  const start = titleContextStart.get(tabId)
-  if (start !== undefined && start > now.getTime()) return
+function openTitleWindow(
+  tabId: number,
+  url: string | undefined,
+  now: Date,
+  context: TitleContext,
+) {
+  // A reset or cleanup invalidates pending writes, even when two activations
+  // share a timestamp or the newer context has already expired.
+  if (titleContextStart.get(tabId) !== context) return
   // Drop expired entries so closed tabs do not accumulate.
   const windowMs = config.heartbeat.intervalInSeconds * 1000
   for (const [id, entry] of lastTitleOnlyUpdate) {
@@ -441,6 +459,8 @@ export const tabUpdatedListener =
       startTitleContext(tabId, now)
     }
 
+    const titleContext = getTitleContext(tabId)
+
     // Resolve foreground eligibility at event time, even if a send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
     // A paused event can be dropped without ever awaiting this lookup.
@@ -455,6 +475,7 @@ export const tabUpdatedListener =
       const sent = await heartbeat(client, tabSnapshot, tabs.length, now)
       // Only a title that was sent holds back the next ones. An update without
       // a title, or while paused, must not suppress the real title (#306).
-      if (titleOnly && sent) openTitleWindow(tabId, tabSnapshot.url, now)
+      if (titleOnly && sent)
+        openTitleWindow(tabId, tabSnapshot.url, now, titleContext)
     })
   }

@@ -27,6 +27,8 @@ test('Chrome gets no permission that turns the extension off on update', () => {
         'alarms',
         'notifications',
         'offscreen',
+        // Adds no warning (Chromium 161, compared as described above).
+        'scripting',
         'storage',
         'tabs',
     ])

@@ -49,6 +49,7 @@
         "notifications",
         "activeTab",
         "offscreen",
+        "scripting",
         "storage"
     ],
     "{{safari}}.permissions": [
@@ -58,6 +59,8 @@
         "activeTab",
         "storage"
     ],
+    "{{firefox}}.optional_permissions": ["<all_urls>"],
+    "{{safari}}.optional_permissions": ["scripting"],
     "{{chrome}}.host_permissions": ["<all_urls>"],
     "{{safari}}.host_permissions": ["<all_urls>"],
 

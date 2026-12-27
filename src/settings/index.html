@@ -72,6 +72,39 @@
       </div>
 
       <div>
+        <label for="serverPort">
+          <strong>Server port:</strong>
+        </label>
+
+        <input
+          type="number"
+          id="serverPort"
+          name="serverPort"
+          min="1"
+          max="65535"
+          placeholder="5600"
+        />
+        <small
+          >Port of your local ActivityWatch server (always on
+          <code>127.0.0.1</code>). Leave blank for the default 5600; set it when
+          each user on a shared machine runs their own server.</small
+        >
+      </div>
+
+      <div>
+        <label for="referrerEnabled">
+          <strong>Referrer:</strong>
+        </label>
+
+        <input type="checkbox" id="referrerEnabled" name="referrerEnabled" />
+        <small
+          >Include the page's referrer in events as <code>data.referrer</code>.
+          Off by default; enabling it asks for permission to read it from
+          pages.</small
+        >
+      </div>
+
+      <div>
         <label for="apiKey">
           <strong>API Key:</strong>
         </label>
@@ -103,18 +136,78 @@
         </div>
       </details>
 
-      <div>
+      <fieldset>
+        <legend>Capture exclusions (optional)</legend>
+        <p>
+          Matching tabs are not recorded by this extension. Leave both lists
+          empty to track all tabs.
+        </p>
+        <p>
+          Existing history is not deleted. Desktop window watchers may still
+          record the browser window title. A previously recorded event may
+          retain its normal heartbeat tail (up to 80 seconds).
+        </p>
+        <label for="excludedHostnames"
+          >Hostnames, one per line (a leading <code>*.</code> includes
+          subdomains; a port or <code>https://</code> prefix is ignored):</label
+        >
+        <textarea
+          id="excludedHostnames"
+          rows="3"
+          placeholder="private.example&#10;*.example.org"
+        ></textarea>
+        <p id="exclusionWarning" class="warning" hidden></p>
+        <label for="excludedUrlPrefixes"
+          >URL prefixes, one per line (not patterns; also matches browser URL
+          normalization; path case matters):</label
+        >
+        <textarea
+          id="excludedUrlPrefixes"
+          rows="3"
+          placeholder="chrome://newtab/&#10;https://example.com/private/"
+        ></textarea>
+      </fieldset>
+
+      <div class="url-in-title-option">
+        <label>
+          <input type="checkbox" id="urlInTitle" name="urlInTitle" />
+          <strong>Show URL in window title</strong>
+        </label>
+        <small
+          >Lets window watchers such as <code>aw-watcher-window</code> see which
+          page you are on. Window titles can be read by other apps and appear
+          when sharing your screen, so full URLs may expose query strings. In
+          Chromium browsers this also changes the tab title. With this on, the
+          full address goes into the window title unless "Domain only" is on
+          too, even if "Strip URL path" is on.</small
+        >
+      </div>
+
+      <div class="url-in-title-option">
+        <label>
+          <input
+            type="checkbox"
+            id="urlInTitleDomainOnly"
+            name="urlInTitleDomainOnly"
+          />
+          <strong>Domain only</strong>
+        </label>
+        <small
+          >Show just the domain, e.g. <code>example.com/</code> (with the port
+          for <code>localhost</code>), instead of the full URL.</small
+        >
+      </div>
+
+      <div id="domainTimeOption">
         <label for="showDomainTime">
           <input type="checkbox" id="showDomainTime" name="showDomainTime" />
           Show time on the current site today in the popup
         </label>
         <small>
-          Queries this browser's recorded time since local midnight when the
-          popup opens. Includes all profiles sharing this browser and hostname;
-          does not subtract AFK time. Off by default. Firefox servers may deny
-          queries from extension origins: the server owner must explicitly allow
-          this extension's origin (see the README). Enabling this option does
-          not grant server access.
+          Counts, since local midnight, the time this browser's window was in
+          front with the site open while you were not away, as the web UI does.
+          Needs the window and AFK watchers. Includes all profiles sharing this
+          browser and hostname. Asked when the popup opens. Off by default.
         </small>
       </div>
 

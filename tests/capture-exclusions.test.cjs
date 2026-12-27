@@ -604,6 +604,36 @@ test('URL prefixes normalize scheme and host but preserve path case', () => {
     )
 })
 
+test('a URL prefix without a path covers that host and port only', () => {
+    const { isCaptureExcluded } = loadExclusions()
+    const excluded = (rule, url) =>
+        isCaptureExcluded(url, { hostnames: [], urlPrefixes: [rule] })
+    for (const [rule, url] of [
+        ['https://private.example', 'https://private.example/'],
+        ['https://private.example', 'https://private.example/a?b#c'],
+        ['HTTPS://Private.Example', 'https://private.example/a'],
+        ['https://private.example:443', 'https://private.example/a'],
+        ['https://bücher.example', 'https://xn--bcher-kva.example/a'],
+        ['http://localhost:3000', 'http://localhost:3000/a'],
+        ['http://[::1]:3000', 'http://[::1]:3000/a'],
+        ['chrome://newtab', 'chrome://newtab/'],
+        ['https://private.example', 'view-source:https://private.example/'],
+        // Longer prefixes and `file://` still match as text.
+        ['https://private.example/pri', 'https://private.example/private'],
+        ['https://private.example?q', 'https://private.example/?q=1'],
+        ['file://', 'file:///home/me/a.html'],
+    ])
+        assert.equal(excluded(rule, url), true, `${rule} should cover ${url}`)
+    for (const [rule, url] of [
+        ['https://private.example', 'https://private.example.org/'],
+        ['https://private.example', 'https://private.example:8443/'],
+        ['http://localhost:3000', 'http://localhost:30001/'],
+        ['https://bücher.example', 'https://xn--bcher-kva.example.org/'],
+        ['chrome://newtab', 'chrome://newtab-footer/'],
+    ])
+        assert.equal(excluded(rule, url), false, `${rule} is not ${url}`)
+})
+
 test('*. hostname rules exclude subdomains but not suffix lookalikes', async () => {
     const h = harness({ hostnames: ['*.private.example'], urlPrefixes: [] })
     for (const url of [

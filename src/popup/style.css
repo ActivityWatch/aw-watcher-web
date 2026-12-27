@@ -53,3 +53,8 @@ label {
   border: 1px solid #e0a800;
   border-radius: 0.2em;
 }
+
+#domain-time {
+  margin: 0.75em 0.5em;
+  overflow-wrap: anywhere;
+}

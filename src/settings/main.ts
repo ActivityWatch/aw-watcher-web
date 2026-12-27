@@ -21,6 +21,8 @@ import {
   setUrlInTitle,
   getUrlInTitleDomainOnly,
   setUrlInTitleDomainOnly,
+  getShowDomainTime,
+  setShowDomainTime,
 } from '../storage'
 import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
 import config from '../config'
@@ -193,6 +195,10 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     } else {
       await browser.storage.local.remove('serverPort')
     }
+    await setShowDomainTime(
+      document.querySelector<HTMLInputElement>('#showDomainTime')?.checked ??
+        false,
+    )
     if (apiKey) {
       await setApiKey(apiKey)
     } else {
@@ -298,6 +304,9 @@ async function restoreOptions(): Promise<void> {
     if (serverPortInput && serverPort !== undefined) {
       serverPortInput.value = String(serverPort)
     }
+    const showDomainTime =
+      document.querySelector<HTMLInputElement>('#showDomainTime')
+    if (showDomainTime) showDomainTime.checked = await getShowDomainTime()
 
     const exclusions = await getCaptureExclusions()
     const hosts =
@@ -383,8 +392,14 @@ function toggleDomainOnlyInput(): void {
   }
 }
 
-// On macOS the window watcher already reads Safari's URL via Apple Events.
 function hideUnsupportedOptions(): void {
+  // Firefox servers may refuse queries from the popup's origin, and Safari's
+  // window names are not matched, so the popup would never show a line.
+  if (config.targetBrowser === 'firefox' || config.targetBrowser === 'safari') {
+    const option = document.querySelector<HTMLElement>('#domainTimeOption')
+    if (option) option.hidden = true
+  }
+  // On macOS the window watcher already reads Safari's URL via Apple Events.
   if (config.targetBrowser !== 'safari') return
   document
     .querySelectorAll<HTMLElement>('.url-in-title-option')

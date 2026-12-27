@@ -260,11 +260,16 @@ function readOriginalTitle(
     // title, so the heartbeat throttle can drop it.
     if (document.title === wrote && reported === own) return own
     if (document.title === '') {
-      // The page cleared its title after this one was captured. Take our suffix
-      // off, or as much of it as Chromium's cut left. This never drops the
-      // sample: the URL Chromium shows while the title stays empty can end like
-      // our suffix too, and then every later sample would be lost. That URL
-      // loses its ending instead.
+      // The page cleared its title after this one was captured. Chromium may
+      // have cut our last write at 4096 characters; the marker still has the
+      // full title, so recover that before scanning for a suffix. A 4200-char
+      // page title has no ` - ` in the truncated capture, and recording the
+      // cut would split that page across two titles.
+      if (title.length === 4096 && wrote.startsWith(title)) return own
+      // Take our suffix off, or as much of it as Chromium's cut left. This
+      // never drops the sample: the URL Chromium shows while the title stays
+      // empty can end like our suffix too, and then every later sample would
+      // be lost. That URL loses its ending instead.
       let at = title.indexOf(' - ')
       while (at !== -1) {
         const end = title.slice(at)

@@ -83,6 +83,17 @@ test('a truncated title captured just before the page cleared it is recovered', 
     assert.equal(await page.original(reported, url), 'Dashboard')
 })
 
+test('a long page title with no separator is recovered from the marker when cleared', async () => {
+    const own = 'x'.repeat(4200)
+    const page = chromiumPage({ title: own })
+    await page.inject()
+    assert.ok(page.document.title.length > 4096)
+    const reported = page.document.title.slice(0, 4096)
+    page.document.title = ''
+    await page.urlChanged()
+    assert.equal(await page.original(reported), own)
+})
+
 test('a URL fallback that looks like our suffix is always recorded', async () => {
     const url = 'https://www.example.com/a%20-%20www.example.com/'
     const fallback = 'example.com/a - www.example.com/'

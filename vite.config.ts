@@ -27,6 +27,9 @@ export default defineConfig({
         'src/content/urlInTitle.ts',
       ],
       browser: process.env.VITE_TARGET_BROWSER,
+      // The check downloads a schema from GitHub on every build, and a failed
+      // download fails the build. Only `make dev` runs it.
+      skipManifestValidation: process.env.NODE_ENV !== 'development',
     }),
   ],
 })

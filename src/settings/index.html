@@ -159,7 +159,9 @@
         <p id="exclusionWarning" class="warning" hidden></p>
         <label for="excludedUrlPrefixes"
           >URL prefixes, one per line (not patterns; also matches browser URL
-          normalization; path case matters):</label
+          normalization; path case matters). Without a path, a prefix covers
+          that one site and port; with a path, every address that starts with
+          it:</label
         >
         <textarea
           id="excludedUrlPrefixes"

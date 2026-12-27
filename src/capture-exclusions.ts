@@ -70,6 +70,17 @@ function canonicalPrefix(prefix: string): string {
   }
 }
 
+// `https://private.example` and `http://localhost:3000` name a whole site. As
+// bare text they would also match `https://private.example.org/` and
+// `http://localhost:30001/`, so end them with the `/` that browsers report.
+const ORIGIN_ONLY = /^[a-z][a-z0-9+.-]*:\/\/[^/?#\\]+$/i
+
+function matchesUrlPrefix(url: string, rule: string): boolean {
+  if (rule === '') return false
+  const prefix = ORIGIN_ONLY.test(rule) ? `${rule}/` : rule
+  return url.startsWith(prefix) || url.startsWith(canonicalPrefix(prefix))
+}
+
 // Schemes that browsers report in tab URLs.
 const URL_PREFIX_SCHEMES = new Set([
   'http:',
@@ -146,14 +157,7 @@ export function isCaptureExcluded(
   rules: CaptureExclusions,
 ): boolean {
   return candidateUrls(url).some((candidate) => {
-    if (
-      rules.urlPrefixes.some(
-        (prefix) =>
-          prefix !== '' &&
-          (candidate.startsWith(prefix) ||
-            candidate.startsWith(canonicalPrefix(prefix))),
-      )
-    ) {
+    if (rules.urlPrefixes.some((rule) => matchesUrlPrefix(candidate, rule))) {
       return true
     }
     try {

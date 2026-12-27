@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   profile: vi.fn(),
   strip: vi.fn(),
   exclusions: vi.fn(),
+  originalTitle: vi.fn(),
 }))
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -32,6 +33,9 @@ vi.mock('../src/storage', () => ({
   getProfileName: mocks.profile,
   getStripUrlPath: mocks.strip,
   getCaptureExclusions: mocks.exclusions,
+}))
+vi.mock('../src/background/urlInTitle', () => ({
+  originalTitle: mocks.originalTitle,
 }))
 vi.mock('../src/background/url', () => ({ decodeURL: (url: string) => url }))
 
@@ -64,6 +68,7 @@ beforeEach(() => {
   mocks.hostname.mockResolvedValue('host')
   mocks.strip.mockResolvedValue(false)
   mocks.exclusions.mockResolvedValue({ hostnames: [], urlPrefixes: [] })
+  mocks.originalTitle.mockImplementation(async (_id, _url, title) => title)
   client = {
     heartbeat: vi.fn().mockResolvedValue(undefined),
     ensureBucket: vi.fn().mockResolvedValue(undefined),
@@ -120,6 +125,30 @@ describe('audible set capture', () => {
     await media.sample(new Date('2026-10-03T09:00:00Z'))
     expect(client.heartbeat.mock.calls[0][2].data.tabs).toEqual([
       { tabId: 20, url: 'https://example.com/public', title: 'Tab 20' },
+    ])
+  })
+
+  it("records the page's own title, not the URL the extension added to the window title", async () => {
+    mocks.strip.mockResolvedValue(true)
+    mocks.query.mockResolvedValue([
+      tab(18, {
+        url: 'https://example.com/watch?token=secret',
+        title: 'Video - https://example.com/watch?token=secret',
+      }),
+      tab(19, { url: 'https://example.com/gone' }),
+    ])
+    mocks.originalTitle.mockImplementation(async (id, _url, title) =>
+      id === 18 ? 'Video' : id === 19 ? undefined : title,
+    )
+    const media = createMediaCapture(client as any)
+    await media.sample(new Date('2026-10-03T09:00:00Z'))
+    expect(mocks.originalTitle).toHaveBeenCalledWith(
+      18,
+      'https://example.com/watch?token=secret',
+      'Video - https://example.com/watch?token=secret',
+    )
+    expect(client.heartbeat.mock.calls[0][2].data.tabs).toEqual([
+      { tabId: 18, url: 'https://example.com/', title: 'Video' },
     ])
   })
 

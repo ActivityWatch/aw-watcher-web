@@ -10,6 +10,7 @@ import {
 } from '../storage'
 import { isCaptureExcluded } from '../capture-exclusions'
 import { decodeURL } from './url'
+import { originalTitle } from './urlInTitle'
 
 interface AudibleTab {
   tabId: number
@@ -132,22 +133,36 @@ export function createMediaCapture(client: AWClient) {
       // A site excluded from foreground capture must not reappear here just
       // because it is playing audio in the background.
       const exclusions = await getCaptureExclusions()
-      const tabs: AudibleTab[] = audible
+      const candidates = audible.filter(
+        (tab) =>
+          tab.id !== undefined &&
+          tab.id !== foreground?.id &&
+          !tab.incognito &&
+          // `audible` stays true for a tab the user muted; the README and
+          // settings promise muted playback is not recorded.
+          !tab.mutedInfo?.muted &&
+          Boolean(tab.url && tab.title) &&
+          !isCaptureExcluded(tab.url!, exclusions),
+      )
+      // With "Show URL in window title" on, the browser-reported title carries
+      // the URL this extension added; record the page's own title, as
+      // foreground heartbeats do, so the media bucket does not keep a path that
+      // "Strip URL path" removed from the url field.
+      const titled = await Promise.all(
+        candidates.map(async (tab) => ({
+          tab,
+          title: await originalTitle(tab.id, tab.url!, tab.title!),
+        })),
+      )
+      const tabs: AudibleTab[] = titled
         .filter(
-          (tab) =>
-            tab.id !== undefined &&
-            tab.id !== foreground?.id &&
-            !tab.incognito &&
-            // `audible` stays true for a tab the user muted; the README and
-            // settings promise muted playback is not recorded.
-            !tab.mutedInfo?.muted &&
-            Boolean(tab.url && tab.title) &&
-            !isCaptureExcluded(tab.url!, exclusions),
+          (entry): entry is { tab: typeof entry.tab; title: string } =>
+            entry.title !== undefined,
         )
-        .map((tab) => ({
+        .map(({ tab, title }) => ({
           tabId: tab.id!,
           url: decodeURL(stripUrlPath ? sanitizeUrl(tab.url!) : tab.url!),
-          title: tab.title!,
+          title,
         }))
         .sort((a, b) => a.tabId - b.tabId)
       const browserName = await getBrowser()

@@ -50,6 +50,7 @@ async function savePort(
             reload: () => reloads++,
             sendMessage: async () => {
                 atMediaMessage.stripUrlPath = state.stripUrlPath
+                atMediaMessage.captureExclusions = state.captureExclusions
             },
         },
         storage: {
@@ -82,6 +83,8 @@ async function savePort(
         '#serverPort': field(''),
         '#stripUrlPath': { checked: false },
         '#trackBackgroundMedia': { checked: true },
+        '#excludedHostnames': field(''),
+        '#excludedUrlPrefixes': field(''),
         'button[type="submit"]': button,
         form: {
             querySelector: () => button,
@@ -123,6 +126,7 @@ async function savePort(
     assert.equal(button.disabled, false)
     nodes['#serverPort'].value = input
     nodes['#stripUrlPath'].checked = stripUrlPath
+    nodes['#excludedHostnames'].value = 'private.example'
     listeners.submit({ preventDefault() {}, target: nodes.form })
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reloads, 1, 'settings save must reach extension reload')
@@ -166,5 +170,14 @@ test('Strip URL path is stored before media capture is switched on', async () =>
         atMediaMessage.stripUrlPath,
         true,
         'a sample taken once capture is on must already see the privacy setting',
+    )
+})
+
+test('capture exclusions are stored before media capture is switched on', async () => {
+    const { atMediaMessage } = await savePort(undefined, '', false)
+    assert.deepEqual(
+        JSON.parse(JSON.stringify(atMediaMessage.captureExclusions)),
+        { hostnames: ['private.example'], urlPrefixes: [] },
+        'a sample taken once capture is on must already skip an excluded site',
     )
 })

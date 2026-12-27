@@ -164,17 +164,18 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     const mediaCheckbox = document.querySelector<HTMLInputElement>(
       '#trackBackgroundMedia',
     )
-    // Persist the URL privacy setting first: once capture is switched on, a
-    // sample must never read the old value and publish full URLs.
+    // Persist the privacy settings first (capture exclusions and URL path
+    // stripping): once capture is switched on, a sample must never read an old
+    // value and publish an excluded site or full URLs.
+    await setCaptureExclusions({
+      hostnames: validHostnames,
+      urlPrefixes: validPrefixes,
+    })
     await setStripUrlPath(stripUrlPath)
     // Clear using the old client/bucket before changing identity or reloading.
     await browser.runtime.sendMessage({
       type: 'SET_MEDIA_CAPTURE',
       enabled: mediaCheckbox?.checked ?? false,
-    })
-    await setCaptureExclusions({
-      hostnames: validHostnames,
-      urlPrefixes: validPrefixes,
     })
     await setBrowserName(selectedBrowser)
     // Mark the name as explicitly chosen so the background repair in

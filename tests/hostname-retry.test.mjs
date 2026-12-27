@@ -134,6 +134,7 @@ async function startWorker({
                 },
             },
             '../storage': storage,
+            '../capture-exclusions': loadSource('capture-exclusions.ts', {}),
             'deep-equal': (a, b) => JSON.stringify(a) === JSON.stringify(b),
             'punycode.js': {},
         },

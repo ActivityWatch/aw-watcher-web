@@ -71,7 +71,9 @@ export const state = {
   referrerEnabled: true,
   stripUrlPath: false,
   heartbeatData: undefined,
+  exclusions: { hostnames: [], urlPrefixes: [] },
 }
+export const getCaptureExclusions = async () => state.exclusions
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => undefined
 export const getReferrerEnabled = async () => state.referrerEnabled
@@ -107,6 +109,7 @@ const MODULE_MAP = {
     '../config': './stub-config.mjs',
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
+    '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
@@ -155,6 +158,16 @@ async function loadFixture() {
             const js = rewriteImports(transpile(source, `${name}.ts`))
             await writeFile(join(dir, `${name}.mjs`), js)
         }
+        const exclusionsSource = await readFile(
+            join(SRC_DIR, '../capture-exclusions.ts'),
+            'utf8',
+        )
+        await writeFile(
+            join(dir, 'capture-exclusions.mjs'),
+            rewriteImports(
+                transpile(exclusionsSource, 'capture-exclusions.ts'),
+            ),
+        )
         const load = (name) => import(pathToFileURL(join(dir, name)).href)
         return {
             cleanup,
@@ -216,6 +229,7 @@ beforeEach(() => {
         referrerEnabled: true,
         stripUrlPath: false,
         heartbeatData: undefined,
+        exclusions: { hostnames: [], urlPrefixes: [] },
     })
     Object.assign(browser.state, {
         tabs: [],
@@ -268,6 +282,54 @@ test('stripUrlPath strips the referrer like the URL', async () => {
         { ...BASE, title: 'Old', url, referrer },
         { ...BASE, url, referrer },
     ])
+})
+
+test('a referrer on an excluded hostname is not recorded', async () => {
+    storage.state.exclusions = {
+        hostnames: ['search.example'],
+        urlPrefixes: [],
+    }
+    useTab()
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [BASE])
+})
+
+test('an excluded URL prefix wins over strip URL path for the referrer', async () => {
+    // Stripping would shorten the referrer to its origin, which no longer
+    // matches the prefix; the rule has to be checked on the raw URL.
+    storage.state.stripUrlPath = true
+    storage.state.exclusions = {
+        hostnames: [],
+        urlPrefixes: ['https://search.example/private'],
+    }
+    browser.state.page = async () => ({
+        url: PAGE_URL,
+        referrer: 'https://search.example/private/inbox?q=x',
+    })
+    useTab()
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [{ ...BASE, url: 'https://example.com/' }])
+})
+
+test('a non-excluded referrer is still recorded when other rules exist', async () => {
+    storage.state.exclusions = {
+        hostnames: ['other.example'],
+        urlPrefixes: ['https://search.example/private'],
+    }
+    useTab()
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [{ ...BASE, referrer: REFERRER }])
+})
+
+test('a rule added later stops a stored referrer from replaying', async () => {
+    storage.state.heartbeatData = { ...BASE, title: 'Old', referrer: REFERRER }
+    storage.state.exclusions = {
+        hostnames: ['search.example'],
+        urlPrefixes: [],
+    }
+    useTab()
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [{ ...BASE, title: 'Old' }, BASE])
 })
 
 test('Firefox MV2 falls back to tabs.executeScript with host access', async () => {

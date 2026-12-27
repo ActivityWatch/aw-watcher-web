@@ -144,6 +144,7 @@ async function openAndSaveSettings(
             '../background/helpers': helpers,
             '../background/serverUrl': load('background/serverUrl.ts', {}),
             '../config': { default: { isDevelopment: false } },
+            '../capture-exclusions': load('capture-exclusions.ts', {}, { URL }),
         },
         { document, window, navigator },
     )

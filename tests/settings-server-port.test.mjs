@@ -33,7 +33,12 @@ function loadSource(path, mocks, globals = {}) {
     return exports
 }
 
-async function savePort(storedPort, input, isDevelopment) {
+async function savePort(
+    storedPort,
+    input,
+    isDevelopment,
+    { storedHostname = 'synthetic-host', hostname = storedHostname } = {},
+) {
     const heartbeatData = { url: 'https://example.test/', title: 'Saved page' }
     const sharedBucket = {
         seen: ['2026-01-01T00:00:00.000Z'],
@@ -43,7 +48,7 @@ async function savePort(storedPort, input, isDevelopment) {
     const state = {
         serverPort: storedPort,
         browserName: 'firefox',
-        hostname: 'synthetic-host',
+        hostname: storedHostname,
         heartbeatData,
         sharedBucket,
     }
@@ -119,6 +124,7 @@ async function savePort(storedPort, input, isDevelopment) {
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(button.disabled, false)
     nodes['#serverPort'].value = input
+    nodes['#hostname'].value = hostname
     listeners.submit({ preventDefault() {}, target: nodes.form })
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reloads, 1, 'settings save must reach extension reload')
@@ -160,3 +166,24 @@ for (const isDevelopment of [false, true]) {
         })
     }
 }
+
+// The hostname is asked from the server, so a server on another port has to be
+// reachable through these settings before there is one.
+test('the port can be saved while the hostname is still unknown', async () => {
+    const html = readFileSync(
+        new URL('../src/settings/index.html', import.meta.url),
+        'utf8',
+    )
+    const [input] = html.match(/<input[^>]*id="hostname"[^>]*>/)
+    assert.doesNotMatch(input, /required/)
+
+    const { state } = await savePort(undefined, '5700', false, {
+        storedHostname: '',
+    })
+    assert.equal('hostname' in state, false, 'an empty name must not be stored')
+})
+
+test('clearing the hostname makes the next start ask for it again', async () => {
+    const { state } = await savePort(5700, '5700', false, { hostname: '' })
+    assert.equal('hostname' in state, false)
+})

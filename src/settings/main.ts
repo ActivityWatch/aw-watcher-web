@@ -170,7 +170,10 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     // Mark the name as explicitly chosen so the background repair in
     // getBrowser() never overrides it.
     await setBrowserNameUserSelected(true)
-    await setHostname(hostname)
+    // Blank until ActivityWatch has answered once. The next start asks again,
+    // so never store an empty name.
+    if (hostname) await setHostname(hostname)
+    else await browser.storage.local.remove('hostname')
     await setProfileName(profileName)
     await setReferrerEnabled(referrerEnabled)
     if (!referrerEnabled) {

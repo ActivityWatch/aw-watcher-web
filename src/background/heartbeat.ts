@@ -88,8 +88,15 @@ function stripUrlTitle(title: string, url: string): string {
   const forms = [href, href.replace(parsed.host, () => host)]
   // Chromium titles a local file with its name only.
   if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')
-  const isUrl = forms.some((form) => plain(form) === plain(title))
-  return isUrl ? host || parsed.protocol : title
+  const shown = plain(title)
+  const isUrl = forms.some((form) =>
+    // Chromium cuts a longer URL to 4096 characters, in the middle.
+    title.length < 4096
+      ? plain(form) === shown
+      : plain(form).startsWith(shown.slice(0, 1000)),
+  )
+  // As the browser titles the front page of the same site.
+  return isUrl ? host.replace(/^www\./, '') || parsed.protocol : title
 }
 
 // Stored URLs use Unicode hosts for display. Also re-check the browser's

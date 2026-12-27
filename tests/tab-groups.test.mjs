@@ -498,7 +498,13 @@ for (const [url, title, expected] of [
         'open.example/a b/å?q=priv x&e=%2F#frag',
         'open.example',
     ],
-    ['https://www.open.example/a', 'open.example/a', 'www.open.example'],
+    ['https://www.open.example/a', 'open.example/a', 'open.example'],
+    // Chromium cuts a longer one to 4096 characters, in the middle.
+    [
+        `https://open.example/a?state=${'x'.repeat(5000)}END`,
+        `open.example/a?state=${'x'.repeat(2026)}...${'x'.repeat(2043)}END`,
+        'open.example',
+    ],
     [
         'https://xn--bcher-kva.example/books?id=1',
         'bücher.example/books?id=1',
@@ -553,7 +559,7 @@ for (const [url, title, expected] of [
     ['https://open.example/a', 'About open.example/a', 'About open.example/a'],
     ['https://open.example/a', 'other.example/a', 'other.example/a'],
 ]) {
-    test(`stripUrlPath records ${title} as ${expected}`, async () => {
+    test(`stripUrlPath records ${title.slice(0, 60)} as ${expected}`, async () => {
         useTab(makeTab({ url, title }))
         // Remembered from before the setting was switched on
         await heartbeat.sendInitialHeartbeat(CLIENT)

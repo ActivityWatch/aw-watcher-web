@@ -219,6 +219,9 @@ async function heartbeat(
   const previousData = await getHeartbeatData()
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
+  // What the server holds. If a setting changed it below, the next heartbeat
+  // rightly starts a new event, and that is no sign of a second browser.
+  const storedData = previousData && { ...previousData }
   if (previousData) {
     prepareRememberedEvent(previousData, exclusions, stripUrlPath)
   }
@@ -232,7 +235,7 @@ async function heartbeat(
       new Date(now.getTime() - 1),
       previousData,
       config.heartbeat.intervalInSeconds + 20,
-      true,
+      deepEqual(storedData, previousData),
     )
   }
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
@@ -244,7 +247,7 @@ async function heartbeat(
     previousData === null || previousExcluded
       ? 0
       : config.heartbeat.intervalInSeconds + 20,
-    deepEqual(previousData, data),
+    deepEqual(storedData, data),
   )
   await setHeartbeatData(data)
 }

@@ -263,6 +263,34 @@ test('the first page after an excluded page is not another profile', async (t) =
     assert.deepEqual(a.stub.notifications, [])
 })
 
+test('a setting that changes the recorded page is not another profile', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/page'])
+    const [a] = profiles
+    const { page, store } = a.stub
+    page.title = 'A'
+    const beat = async () => {
+        await a.alarm({ name: 'heartbeat' })
+        t.mock.timers.tick(15_000)
+    }
+    for (let i = 0; i < 5; i++) {
+        // The same page, now recorded without its path.
+        store.stripUrlPath = false
+        await beat()
+        store.stripUrlPath = true
+        await beat()
+        // And another page, right after the setting changed.
+        store.stripUrlPath = false
+        await beat()
+        store.stripUrlPath = true
+        page.title = `A ${i}`
+        await beat()
+    }
+    assert.ok(server.events.length > 10)
+    assert.equal(await a.warns(), false)
+    assert.equal(await a.storage.getSharedBucket(), undefined)
+    assert.deepEqual(a.stub.notifications, [])
+})
+
 test('a slow server is not another profile', async (t) => {
     const { server, profiles } = await open(t, ['https://a.test/'])
     const [a] = profiles

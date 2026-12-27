@@ -515,10 +515,16 @@ for (const [url, title, expected] of [
         'open.example',
     ],
     ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
+    ['data:text/plain,secret%20token', 'data:text/plain,secret token', 'data:'],
+    [
+        'blob:https://open.example/0f-1',
+        'blob:https://open.example/0f-1',
+        'blob:',
+    ],
+    ['about:blank', 'about:blank', 'about:'],
     // The page's own titles stay.
     ['https://open.example/a', 'About open.example/a', 'About open.example/a'],
     ['https://open.example/a', 'other.example/a', 'other.example/a'],
-    ['about:blank', 'about:blank', 'about:blank'],
 ]) {
     test(`stripUrlPath records ${title} as ${expected}`, async () => {
         useTab(makeTab({ url, title }))

@@ -60,6 +60,7 @@ function stripUrlTitle(title: string, url: string): string {
   } catch {
     return title
   }
+  const scheme = parsed.protocol.replace(/[+.]/g, '\\$&')
   const plain = (text: string) =>
     text
       .replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
@@ -69,7 +70,7 @@ function stripUrlTitle(title: string, url: string): string {
           return escapes
         }
       })
-      .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+      .replace(new RegExp(`^${scheme}(//)?`, 'i'), '')
       .replace(/^www\./i, '')
       .replace(/\/$/, '')
   const host = punycode.toUnicode(parsed.host)

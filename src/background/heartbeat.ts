@@ -79,10 +79,13 @@ function stripUrlTitle(title: string, url: string): string {
       : bytes
     return rest.replace(/^www\./i, '').replace(/\/$/, '')
   }
-  const path = `${parsed.pathname}${parsed.search}${parsed.hash}`
-  const isUrl = [host, parsed.host].some(
-    (h) => plain(`${h}${path}`) === plain(title),
-  )
+  parsed.username = ''
+  parsed.password = ''
+  const { href } = parsed
+  const forms = [href, href.replace(parsed.host, () => host)]
+  // Chromium titles a local file with its name only.
+  if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')
+  const isUrl = forms.some((form) => plain(form) === plain(title))
   return isUrl ? host || parsed.protocol : title
 }
 

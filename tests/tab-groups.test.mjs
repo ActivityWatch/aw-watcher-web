@@ -535,6 +535,10 @@ for (const [url, title, expected] of [
     ],
     ['https://example.xn--p1ai:8443/a', 'example.рф:8443/a', 'example.рф:8443'],
     ['https://example.xn--p1ai:8443/a', 'Own title', 'Own title'],
+    ['https://open.example/doc?', 'open.example/doc?', 'open.example'],
+    ['https://open.example/doc?#', 'open.example/doc?#', 'open.example'],
+    // Chromium shows a local file by its name, Firefox by its address.
+    ['file:///home/me/my%20notes.txt', 'my notes.txt', 'file:'],
     ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
     ['data:text/plain,secret%20token', 'data:text/plain,secret token', 'data:'],
     [

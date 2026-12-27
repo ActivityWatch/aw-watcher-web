@@ -443,10 +443,13 @@ export const tabUpdatedListener =
     }
 
     const tabSnapshot = snapshotTab(tab)
-    // Resolve foreground eligibility at event time, even if a send holds the queue.
+    // Resolve foreground eligibility and tab count at event time, even if a
+    // send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
-    // A paused event can be dropped without ever awaiting this lookup.
+    const tabCount = getTabs().then((tabs) => tabs.length)
+    // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
+    tabCount.catch(() => undefined)
     await queueHeartbeat(async () => {
       if ((await activeTabId) !== tabId) {
         // Nothing was sent, so release the window this update opened.
@@ -456,8 +459,7 @@ export const tabUpdatedListener =
         return
       }
 
-      const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update')
-      await heartbeat(client, tabSnapshot, tabs.length, now)
+      await heartbeat(client, tabSnapshot, await tabCount, now)
     })
   }

@@ -109,10 +109,9 @@ function start(): Controller | undefined {
 
     const own = pageTitle()
     // Chrome already falls back to showing the URL for untitled pages.
-    if (!own) {
-      root.removeAttribute(WRITTEN_TITLE_ATTR)
-      return
-    }
+    // Keep the record of our last write: a title captured just before the page
+    // cleared it still has our suffix, and the page may put that title back.
+    if (!own) return
     document.title = own + suffix
     // Read back, since the title getter normalizes whitespace.
     root.setAttribute(

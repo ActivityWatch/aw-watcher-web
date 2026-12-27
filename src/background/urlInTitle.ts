@@ -259,6 +259,13 @@ function readOriginalTitle(
     // Don't wait for the update that reports the suffix: it only changes the
     // title, so the heartbeat throttle can drop it.
     if (document.title === wrote && reported === own) return own
+    if (document.title === '') {
+      // The page cleared its title after this one was captured, so the check
+      // for a truncated title above had no full title to compare with.
+      if (title.length === 4096 && wrote.startsWith(title)) return own
+      // Decorated by a write before the last one, which we can't undo.
+      if (title.endsWith(suffix)) return undefined
+    }
   }
   // An untitled page (plain text, raw JSON) keeps an empty document.title
   // while Chromium reports the URL as the tab title. That fallback is the

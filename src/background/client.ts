@@ -4,7 +4,9 @@ import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
 import {
+  DEFAULT_PORT,
   discoverServerBaseUrl,
+  isActivityWatch,
   type FetchLike,
   type ServerDiscoveryResult,
 } from './serverUrl'
@@ -30,6 +32,9 @@ export const getClient = () =>
   new Client('aw-client-web', { testing: config.isDevelopment })
 
 const localFetch: FetchLike = (url, init) => fetch(url, init)
+
+export const defaultServerAnswers = () =>
+  isActivityWatch(DEFAULT_PORT, localFetch)
 
 /** Apply stored settings (API key, server port) before the client is used. */
 export const loadClientSettings = async (

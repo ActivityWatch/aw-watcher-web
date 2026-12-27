@@ -9,11 +9,13 @@ import {
   tabUpdatedListener,
 } from './heartbeat'
 import {
+  defaultServerAnswers,
   getClient,
   detectHostname,
   loadClientSettings,
   trackHostnameLookup,
 } from './client'
+import type { ServerUrlSource } from './serverUrl'
 import { setupUrlInTitle } from './urlInTitle'
 import { getIsConsentRequired, installAction } from './consent'
 import {
@@ -48,25 +50,49 @@ console.info('Starting...')
 
 console.debug('Creating client')
 const client = getClient()
-let serverResolved = false
+let serverSource: ServerUrlSource = 'unresolved'
 let discoveryInFlight: Promise<void> | null = null
 // Tab events come many times per page load. While no server answers, look for one at
 // most this often, so they don't each wait for (and send) six probes.
 const DISCOVERY_RETRY_MS = 30_000
 let nextDiscoveryAt = 0
+let hostnameReady: Promise<void> | undefined
+
+// Detect on every start, not only on install/update: if aw-server was not
+// running at install time, events would otherwise keep going to the
+// hostname-less bucket. getBucketId() waits for this lookup, and a failure
+// must not block heartbeats.
+const lookUpHostname = () =>
+  trackHostnameLookup(
+    autodetectHostname(client).catch((err) =>
+      console.error('Hostname detection failed:', err),
+    ),
+  )
 
 /**
  * Resolve the server URL and load settings. If no server answered at startup
  * (e.g. browser launched before aw-tauri), later events retry discovery until
- * a server responds.
+ * a server responds. A server found on a fallback port is kept only until one
+ * answers on the default port. The other fallback ports are not searched again:
+ * a program that takes an earlier one must not pull the extension over.
  */
 function ensureClientReady(): Promise<void> {
-  if (serverResolved) return Promise.resolve()
+  if (serverSource === 'configured' || serverSource === 'default') {
+    return Promise.resolve()
+  }
   if (discoveryInFlight) return discoveryInFlight
   if (Date.now() < nextDiscoveryAt) return Promise.resolve()
-  discoveryInFlight = loadClientSettings(client)
-    .then(async (result) => {
-      serverResolved = result.source !== 'unresolved'
+  const search =
+    serverSource === 'discovered'
+      ? defaultServerAnswers()
+      : Promise.resolve(true)
+  discoveryInFlight = search
+    .then(async (needed) => {
+      if (!needed) {
+        nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
+        return
+      }
+      serverSource = (await loadClientSettings(client)).source
       nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
       // The last heartbeat belongs to the server it went to. Drop it when discovery
       // switches servers, as the settings page does, so heartbeat() doesn't replay a
@@ -75,6 +101,11 @@ function ensureClientReady(): Promise<void> {
         await browser.storage.local.remove('heartbeatData')
       }
       await setBaseUrl(client.baseURL)
+      // Once at startup, and again when a server turns up later: the first
+      // lookup had nobody to ask.
+      if (serverSource !== 'unresolved' || !hostnameReady) {
+        hostnameReady = lookUpHostname()
+      }
     })
     .finally(() => {
       discoveryInFlight = null
@@ -83,15 +114,6 @@ function ensureClientReady(): Promise<void> {
 }
 
 const clientReady = ensureClientReady()
-// Detect on every start, not only on install/update: if aw-server was not
-// running at install time, events would otherwise keep going to the
-// hostname-less bucket. getBucketId() waits for this lookup, and a failure
-// must not block heartbeats.
-const hostnameReady = trackHostnameLookup(
-  clientReady
-    .then(() => autodetectHostname(client))
-    .catch((err) => console.error('Hostname detection failed:', err)),
-)
 // Start the consent check at module load, not inside onInstalled: startup and
 // browser events can run before that listener finishes (or even starts).
 const consentReady = (async () => {
@@ -130,6 +152,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
     })
   }
 
+  await clientReady.catch(() => undefined)
   await hostnameReady
 })
 

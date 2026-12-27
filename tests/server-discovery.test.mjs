@@ -90,9 +90,13 @@ test('the server on the default port gets the stored key as before', async () =>
     })
 })
 
-test('while no server answers, tab events look for one at most every 30 s', async () => {
+test('tab events look for a server, or for a better one, at most every 30 s', async () => {
     let now = 1_000_000
     let searches = 0
+    let defaultChecks = 0
+    let defaultAnswers = false
+    let hostname
+    let hostnameLookups = 0
     let source = 'unresolved'
     let onTabEvent
     const event = { addListener() {} }
@@ -139,17 +143,32 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
             },
             './client': {
                 getClient: () => ({}),
+                async defaultServerAnswers() {
+                    defaultChecks++
+                    return defaultAnswers
+                },
                 async loadClientSettings() {
                     searches++
                     return { url: '', source }
                 },
+                trackHostnameLookup: (lookup) => lookup,
+                async detectHostname() {
+                    hostnameLookups++
+                    // Nobody to ask until a server is found.
+                    return source === 'discovered' ? 'my-pc' : undefined
+                },
             },
+            './urlInTitle': { setupUrlInTitle() {} },
             './consent': {
                 getIsConsentRequired: async () => false,
                 installAction: () => 'enable',
             },
             '../storage': {
                 async getBaseUrl() {},
+                getHostname: async () => hostname,
+                async setHostname(found) {
+                    hostname = found
+                },
                 getConsentStatus: async () => ({ consent: true }),
                 async setBaseUrl() {},
                 waitForEnabled: () => new Promise(() => {}),
@@ -160,15 +179,34 @@ test('while no server answers, tab events look for one at most every 30 s', asyn
     await onTabEvent() // joins the search made at startup
     for (let i = 0; i < 20; i++) await onTabEvent()
     assert.equal(searches, 1)
+    assert.equal(hostnameLookups, 1)
+    assert.equal(hostname, undefined)
 
     now += 30_000
     source = 'discovered'
     await onTabEvent()
     assert.equal(searches, 2)
+    // Asked again now that somebody answers, or the bucket has no hostname.
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(hostnameLookups, 2)
+    assert.equal(hostname, 'my-pc')
 
+    // Found on a fallback port: only the default port is asked again.
     now += 30_000
-    await onTabEvent() // found: no more searches
+    for (let i = 0; i < 20; i++) await onTabEvent()
+    assert.equal(defaultChecks, 1)
     assert.equal(searches, 2)
+
+    // The real server is up on the default port: move there and stay.
+    now += 30_000
+    defaultAnswers = true
+    source = 'default'
+    await onTabEvent()
+    assert.equal(searches, 3)
+    now += 30_000
+    await onTabEvent()
+    assert.equal(defaultChecks, 2)
+    assert.equal(searches, 3)
 })
 
 test('a server switch by discovery drops the heartbeat of the old server', async () => {
@@ -233,13 +271,16 @@ test('a server switch by discovery drops the heartbeat of the old server', async
                     c.baseURL = found
                     return { url: found, source: 'unresolved' }
                 },
+                trackHostnameLookup: (lookup) => lookup,
             },
+            './urlInTitle': { setupUrlInTitle() {} },
             './consent': {
                 getIsConsentRequired: async () => false,
                 installAction: () => 'enable',
             },
             '../storage': {
                 getBaseUrl: async () => stored,
+                getHostname: async () => 'my-pc',
                 getConsentStatus: async () => ({ consent: true }),
                 async setBaseUrl(url) {
                     stored = url

@@ -548,6 +548,8 @@ for (const [url, title, expected] of [
     ],
     ['about:blank', 'about:blank', 'about:'],
     // The page's own titles stay.
+    ['https://www.open.example/docs', 'open.example', 'open.example'],
+    ['https://www.open.example/', 'open.example', 'open.example'],
     ['https://open.example/a', 'About open.example/a', 'About open.example/a'],
     ['https://open.example/a', 'other.example/a', 'other.example/a'],
 ]) {
@@ -558,6 +560,13 @@ for (const [url, title, expected] of [
         assert.equal(sentData()[0].title, title)
         client.sent.length = 0
         storage.state.stripUrlPath = true
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected],
+        )
+        // Replaying the shortened event must not change it again
+        client.sent.length = 0
         await heartbeat.sendInitialHeartbeat(CLIENT)
         assert.deepEqual(
             sentData().map((data) => data.title),

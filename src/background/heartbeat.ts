@@ -82,6 +82,9 @@ function stripUrlTitle(title: string, url: string): string {
   parsed.username = ''
   parsed.password = ''
   const { href } = parsed
+  // Nothing to give away. A remembered event comes by here again with its URL
+  // already stripped, and has to stay as the server holds it.
+  if (plain(href) === plain(parsed.host)) return title
   const forms = [href, href.replace(parsed.host, () => host)]
   // Chromium titles a local file with its name only.
   if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')

@@ -139,3 +139,21 @@ test('a later success advances the sync time', async () => {
     assert.equal(status.success, true)
     assert.notEqual(status.date, first)
 })
+
+// "unreachable" (0) then HTTP 401 leaves lastSyncSuccess false, so no change
+// event fires for it: the popup's connection hint must follow the status key.
+test('the error-status watcher fires when only the HTTP status changes', async () => {
+    await storage.setSyncErrorStatus(0)
+    await storage.setSyncStatus(false)
+    const successes = []
+    const statuses = []
+    const stopSuccess = storage.watchSyncSuccess((s) => successes.push(s))
+    const stopStatus = storage.watchSyncErrorStatus((s) => statuses.push(s))
+    await storage.setSyncErrorStatus(401)
+    await storage.setSyncStatus(false)
+    assert.deepEqual(successes, [], 'the unchanged flag raises no event')
+    assert.deepEqual(statuses, [401])
+    stopSuccess()
+    stopStatus()
+    assert.equal(stub.listeners.size, 0)
+})

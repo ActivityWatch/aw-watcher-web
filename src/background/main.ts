@@ -12,6 +12,7 @@ import {
   loadClientSettings,
   trackHostnameLookup,
 } from './client'
+import { setupUrlInTitle } from './urlInTitle'
 import { getIsConsentRequired, installAction } from './consent'
 import {
   getConsentStatus,
@@ -111,6 +112,9 @@ browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
+
+console.debug('Setting up URL in window title')
+setupUrlInTitle()
 
 console.debug('Setting base url')
 Promise.all([clientReady, consentReady])

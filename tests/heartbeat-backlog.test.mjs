@@ -92,6 +92,9 @@ const MODULE_MAP = {
     '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    // Passes the browser-reported title through; url-in-title.test.mjs
+    // covers the real one.
+    './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     // punycode.js is CJS with no detectable named exports, so a namespace
     // import has no toUnicode under Node; re-export it like the bundler does.
@@ -131,6 +134,8 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            'stub-url-in-title.mjs':
+                'export const originalTitle = async (_id, _url, title) => title\n',
             'stub-punycode.mjs': `import p from '${pathToFileURL(require.resolve('punycode.js')).href}'\nexport const toUnicode = p.toUnicode\n`,
         }
         for (const [name, source] of Object.entries(stubs)) {

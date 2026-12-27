@@ -69,6 +69,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
             },
         },
         '../storage': storage,
+        './urlInTitle': { originalTitle: async (_id, _url, title) => title },
         // Order-insensitive like the real `deep-equal` the production code
         // imports, so a field added in a different key order does not read as
         // a data change here.

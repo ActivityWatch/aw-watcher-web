@@ -52,6 +52,10 @@ async function profile(name) {
         join(out, 'p-retry.mjs'),
         'export default (attempt) => attempt()\n',
     )
+    await writeFile(
+        join(out, 'background', 'urlInTitle.mjs'),
+        'export const originalTitle = async (_id, _url, title) => title\n',
+    )
     for (const file of [
         'capture-exclusions',
         'storage',

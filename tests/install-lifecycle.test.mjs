@@ -130,6 +130,7 @@ function startBackground({
             },
             trackHostnameLookup: (lookup) => lookup,
         },
+        './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,
     })

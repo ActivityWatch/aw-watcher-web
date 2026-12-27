@@ -123,6 +123,8 @@ export const getCaptureExclusions = async (): Promise<CaptureExclusions> => {
 }
 export const setCaptureExclusions = (captureExclusions: CaptureExclusions) =>
   browser.storage.local.set({ captureExclusions })
+export const watchCaptureExclusions = (cb: () => void | Promise<void>) =>
+  watchKey('captureExclusions', cb)
 
 type HeartbeatData = IEvent['data']
 export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
@@ -249,3 +251,43 @@ async function setBucketName(
       : change,
   )
 }
+
+type UrlInTitle = boolean
+export const getUrlInTitle = (): Promise<UrlInTitle> =>
+  browser.storage.local.get('urlInTitle').then((_) => Boolean(_.urlInTitle))
+export const setUrlInTitle = (urlInTitle: UrlInTitle) =>
+  browser.storage.local.set({ urlInTitle })
+export const watchUrlInTitle = (
+  cb: (urlInTitle: UrlInTitle | undefined) => void | Promise<void>,
+) => watchKey('urlInTitle', cb)
+
+// Show only the domain instead of the full URL. Key shared with the content
+// script as DOMAIN_ONLY_KEY.
+export const getUrlInTitleDomainOnly = (): Promise<boolean> =>
+  browser.storage.local
+    .get('urlInTitleDomainOnly')
+    .then((_) => Boolean(_.urlInTitleDomainOnly))
+export const setUrlInTitleDomainOnly = (urlInTitleDomainOnly: boolean) =>
+  browser.storage.local.set({ urlInTitleDomainOnly })
+export const watchUrlInTitleDomainOnly = (
+  cb: (domainOnly: boolean | undefined) => void | Promise<void>,
+) => watchKey('urlInTitleDomainOnly', cb)
+
+// Whether titles in open Chromium tabs may still carry the URL, so we know to
+// clean them up after the setting is turned off.
+export const getUrlInTitleApplied = (): Promise<boolean> =>
+  browser.storage.local
+    .get('urlInTitleApplied')
+    .then((_) => Boolean(_.urlInTitleApplied))
+export const setUrlInTitleApplied = (urlInTitleApplied: boolean) =>
+  browser.storage.local.set({ urlInTitleApplied })
+
+// Persist ownership across extension reloads so disabling can clean up only
+// Firefox prefixes that this extension actually wrote.
+export const getFirefoxTitlePrefaces = (): Promise<Record<string, string>> =>
+  browser.storage.local
+    .get('firefoxTitlePrefaces')
+    .then((_) => (_.firefoxTitlePrefaces as Record<string, string>) ?? {})
+export const setFirefoxTitlePrefaces = (
+  firefoxTitlePrefaces: Record<string, string>,
+) => browser.storage.local.set({ firefoxTitlePrefaces })

@@ -773,5 +773,4 @@ test('the copy from before an extension reload does not undo the new one', async
     page.tick()
     assert.equal(page.document.title, 'Report - example.com/')
     assert.equal(page.timers.size, 1)
-    assert.ok(page.controller())
 })

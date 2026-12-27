@@ -244,6 +244,13 @@ export const addSharedBucketSighting = async (
   return { firstWarning }
 }
 
+// Another server has a bucket of its own, whatever was seen in the old one.
+export const forgetSharedBucketSightings = async (): Promise<void> => {
+  const before = await getSharedBucket()
+  if (before)
+    await browser.storage.local.set({ sharedBucket: { ...before, seen: [] } })
+}
+
 // Browser and hostname name the bucket. Under a new name, what was seen in the
 // old bucket says nothing any more.
 async function setBucketName(

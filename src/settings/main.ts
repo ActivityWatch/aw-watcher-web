@@ -23,6 +23,7 @@ import {
   setUrlInTitleDomainOnly,
   getShowDomainTime,
   setShowDomainTime,
+  forgetSharedBucketSightings,
 } from '../storage'
 import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
 import config from '../config'
@@ -182,13 +183,14 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
         )
     }
     await setStripUrlPath(stripUrlPath)
-    // Drop the last heartbeat only when the effective destination changes,
+    // Drop the last heartbeat and the shared-bucket warning only when the effective destination changes,
     // not when switching between blank and an explicit default port.
     if (
       serverBaseUrl(serverPort, config.isDevelopment) !==
       serverBaseUrl(await getServerPort(), config.isDevelopment)
     ) {
       await browser.storage.local.remove('heartbeatData')
+      await forgetSharedBucketSightings()
     }
     if (serverPort !== undefined) {
       await setServerPort(serverPort)

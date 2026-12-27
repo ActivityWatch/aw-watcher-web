@@ -35,7 +35,11 @@ function loadSource(path, mocks, globals = {}) {
 
 async function savePort(storedPort, input, isDevelopment) {
     const heartbeatData = { url: 'https://example.test/', title: 'Saved page' }
-    const state = { serverPort: storedPort, heartbeatData }
+    const sharedBucket = {
+        seen: ['2026-01-01T00:00:00.000Z'],
+        notified: true,
+    }
+    const state = { serverPort: storedPort, heartbeatData, sharedBucket }
     let reloads = 0
     const browser = {
         runtime: { reload: () => reloads++ },
@@ -111,7 +115,7 @@ async function savePort(storedPort, input, isDevelopment) {
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reloads, 1, 'settings save must reach extension reload')
     assert.equal(state.serverPort, input === '' ? undefined : Number(input))
-    return { state, heartbeatData }
+    return { state, heartbeatData, sharedBucket }
 }
 
 for (const isDevelopment of [false, true]) {
@@ -124,12 +128,13 @@ for (const isDevelopment of [false, true]) {
         [5700, '5700'],
     ]) {
         test(`${mode}: saving ${stored} as '${input}' preserves the same server's heartbeat`, async () => {
-            const { state, heartbeatData } = await savePort(
+            const { state, heartbeatData, sharedBucket } = await savePort(
                 stored,
                 input,
                 isDevelopment,
             )
             assert.equal(state.heartbeatData, heartbeatData)
+            assert.deepEqual(state.sharedBucket, sharedBucket)
         })
     }
     for (const [stored, input] of [
@@ -140,6 +145,10 @@ for (const isDevelopment of [false, true]) {
         test(`${mode}: saving ${stored} as '${input}' drops the old server's heartbeat`, async () => {
             const { state } = await savePort(stored, input, isDevelopment)
             assert.equal(state.heartbeatData, undefined)
+            // The popup's warning was about the old server's bucket. That it
+            // was announced once stays, so it isn't announced again.
+            assert.equal(state.sharedBucket.seen.length, 0)
+            assert.equal(state.sharedBucket.notified, true)
         })
     }
 }

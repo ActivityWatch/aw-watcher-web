@@ -514,6 +514,18 @@ for (const [url, title, expected] of [
         'https://open.example/%E0%A4',
         'open.example',
     ],
+    // Latin-1: %E9 is no valid UTF-8 and stays, the space beside it is decoded.
+    [
+        'https://open.example/s?q=caf%E9%20x',
+        'open.example/s?q=caf%E9 x',
+        'open.example',
+    ],
+    // Firefox 159 decodes less.
+    [
+        'https://open.example/a%20b/%C3%A5?q=x%20y&e=%2F',
+        'open.example/a%20b/å?q=x%20y&e=%2F',
+        'open.example',
+    ],
     ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
     ['data:text/plain,secret%20token', 'data:text/plain,secret token', 'data:'],
     [

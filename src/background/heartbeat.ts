@@ -60,19 +60,22 @@ function stripUrlTitle(title: string, url: string): string {
   } catch {
     return title
   }
-  const scheme = parsed.protocol.replace(/[+.]/g, '\\$&')
-  const plain = (text: string) =>
-    text
-      .replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+  const plain = (text: string) => {
+    const decoded = text.replace(
+      /%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi,
+      (escapes) => {
         try {
           return decodeURIComponent(escapes)
         } catch {
           return escapes
         }
-      })
-      .replace(new RegExp(`^${scheme}(//)?`, 'i'), '')
-      .replace(/^www\./i, '')
-      .replace(/\/$/, '')
+      },
+    )
+    const rest = decoded.toLowerCase().startsWith(parsed.protocol)
+      ? decoded.slice(parsed.protocol.length).replace(/^\/\//, '')
+      : decoded
+    return rest.replace(/^www\./i, '').replace(/\/$/, '')
+  }
   const host = punycode.toUnicode(parsed.host)
   const path = `${parsed.pathname}${parsed.search}${parsed.hash}`
   const isUrl = [host, parsed.host].some(

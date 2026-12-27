@@ -79,13 +79,18 @@ test('a truncated title captured just before the page cleared it is recovered', 
     assert.equal(await page.original(reported, url), 'Dashboard')
 })
 
-test('an untitled page keeps a URL fallback that looks like our suffix', async () => {
-    const url = 'https://example.com/a%20-%20example.com/'
-    const page = chromiumPage({ url, title: '' })
-    await page.inject()
-    const fallback = 'example.com/a - example.com/'
-    assert.equal(await page.original(fallback, url), fallback)
-})
+for (const title of ['', 'Old']) {
+    const name = title ? 'a page that cleared its title' : 'an untitled page'
+    test(`${name} keeps a URL fallback that looks like our suffix`, async () => {
+        const url = 'https://example.com/a%20-%20example.com/'
+        const page = chromiumPage({ url, title })
+        await page.inject()
+        page.document.title = ''
+        await page.urlChanged()
+        const fallback = 'example.com/a - example.com/'
+        assert.equal(await page.original(fallback, url), fallback)
+    })
+}
 
 test('a page that blanks its title and puts it back gets one suffix', async () => {
     const page = chromiumPage({ title: 'Chat' })

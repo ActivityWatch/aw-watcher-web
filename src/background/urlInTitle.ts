@@ -263,8 +263,12 @@ function readOriginalTitle(
       // The page cleared its title after this one was captured, so the check
       // for a truncated title above had no full title to compare with.
       if (title.length === 4096 && wrote.startsWith(title)) return own
-      // Decorated by a write before the last one, which we can't undo.
-      if (title.endsWith(suffix)) return undefined
+      // Decorated by a write before the last one, which we can't undo. The
+      // URL Chromium shows for an untitled page can end the same way, but it
+      // starts with the host; dropping that would drop every later sample.
+      if (title.endsWith(suffix) && !title.startsWith(location.host)) {
+        return undefined
+      }
     }
   }
   // An untitled page (plain text, raw JSON) keeps an empty document.title

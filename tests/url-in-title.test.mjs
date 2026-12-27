@@ -59,8 +59,8 @@ for (const { mode, domainOnly, suffix } of [
         await page.urlChanged()
         assert.equal(page.document.title, '')
         assert.equal(await page.original(snapshot), 'Old')
-        // A title from before the last write is too old to undo.
-        assert.equal(await page.original(`Older${suffix}`), undefined)
+        // So does a title from before the last write.
+        assert.equal(await page.original(`A - B${suffix}`), 'A - B')
         // The browser's own fallback for the now untitled page is kept.
         assert.equal(
             await page.original('example.com/docs?q=1'),
@@ -74,23 +74,29 @@ test('a truncated title captured just before the page cleared it is recovered', 
     const page = chromiumPage({ url, title: 'Dashboard', domainOnly: false })
     await page.inject()
     const reported = page.document.title.slice(0, 4096)
+    page.document.title = 'New'
+    await page.urlChanged()
+    const newer = page.document.title.slice(0, 4096)
     page.document.title = ''
     await page.urlChanged()
+    assert.equal(await page.original(newer, url), 'New')
     assert.equal(await page.original(reported, url), 'Dashboard')
 })
 
-for (const title of ['', 'Old']) {
-    const name = title ? 'a page that cleared its title' : 'an untitled page'
-    test(`${name} keeps a URL fallback that looks like our suffix`, async () => {
-        const url = 'https://example.com/a%20-%20example.com/'
-        const page = chromiumPage({ url, title })
-        await page.inject()
-        page.document.title = ''
-        await page.urlChanged()
-        const fallback = 'example.com/a - example.com/'
-        assert.equal(await page.original(fallback, url), fallback)
-    })
-}
+test('a URL fallback that looks like our suffix is always recorded', async () => {
+    const url = 'https://www.example.com/a%20-%20www.example.com/'
+    const fallback = 'example.com/a - www.example.com/'
+    const untitled = chromiumPage({ url, title: '' })
+    await untitled.inject()
+    assert.equal(await untitled.original(fallback, url), fallback)
+
+    // Once we have written to the page, the ending may be ours.
+    const cleared = chromiumPage({ url, title: 'Old' })
+    await cleared.inject()
+    cleared.document.title = ''
+    await cleared.urlChanged()
+    assert.equal(await cleared.original(fallback, url), 'example.com/a')
+})
 
 test('a page that blanks its title and puts it back gets one suffix', async () => {
     const page = chromiumPage({ title: 'Chat' })

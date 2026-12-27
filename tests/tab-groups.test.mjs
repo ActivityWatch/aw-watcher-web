@@ -990,9 +990,6 @@ test('a title cleared while it was read is sent without the URL suffix', async (
     await page.urlChanged()
     useTab(makeTab({ title }))
     await heartbeat.sendInitialHeartbeat(CLIENT)
-    // From before the last write, so dropped rather than sent decorated.
-    useTab(makeTab({ title: 'Older - example.com/' }))
-    await heartbeat.sendInitialHeartbeat(CLIENT)
     assert.deepEqual(sentData(), [{ ...BASE, title: 'Old' }])
 
     page.document.title = 'New'

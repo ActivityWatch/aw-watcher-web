@@ -260,14 +260,17 @@ function readOriginalTitle(
     // title, so the heartbeat throttle can drop it.
     if (document.title === wrote && reported === own) return own
     if (document.title === '') {
-      // The page cleared its title after this one was captured, so the check
-      // for a truncated title above had no full title to compare with.
-      if (title.length === 4096 && wrote.startsWith(title)) return own
-      // Decorated by a write before the last one, which we can't undo. The
-      // URL Chromium shows for an untitled page can end the same way, but it
-      // starts with the host; dropping that would drop every later sample.
-      if (title.endsWith(suffix) && !title.startsWith(location.host)) {
-        return undefined
+      // The page cleared its title after this one was captured. Take our suffix
+      // off, or as much of it as Chromium's cut left. This never drops the
+      // sample: the URL Chromium shows while the title stays empty can end like
+      // our suffix too, and then every later sample would be lost. That URL
+      // loses its ending instead.
+      let at = title.indexOf(' - ')
+      while (at !== -1) {
+        const end = title.slice(at)
+        if (end === suffix || (title.length === 4096 && suffix.startsWith(end)))
+          return title.slice(0, at)
+        at = title.indexOf(' - ', at + 1)
       }
     }
   }

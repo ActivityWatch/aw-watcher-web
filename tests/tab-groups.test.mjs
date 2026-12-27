@@ -491,6 +491,75 @@ test('stripUrlPath records only scheme, host and port', async () => {
     ])
 })
 
+for (const [url, title, expected] of [
+    // As reported by Chromium 161 while loading, and for good without a <title>.
+    [
+        'https://open.example/a%20b/%C3%A5?q=priv%20x&e=%2F#frag',
+        'open.example/a b/å?q=priv x&e=%2F#frag',
+        'open.example',
+    ],
+    ['https://www.open.example/a', 'open.example/a', 'www.open.example'],
+    [
+        'https://xn--bcher-kva.example/books?id=1',
+        'bücher.example/books?id=1',
+        'bücher.example',
+    ],
+    [
+        'https://user:pw@open.example:8443/a?q=1',
+        'open.example:8443/a?q=1',
+        'open.example:8443',
+    ],
+    [
+        'https://open.example/%E0%A4',
+        'https://open.example/%E0%A4',
+        'open.example',
+    ],
+    ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
+    // The page's own titles stay.
+    ['https://open.example/a', 'About open.example/a', 'About open.example/a'],
+    ['https://open.example/a', 'other.example/a', 'other.example/a'],
+    ['about:blank', 'about:blank', 'about:blank'],
+]) {
+    test(`stripUrlPath records ${title} as ${expected}`, async () => {
+        useTab(makeTab({ url, title }))
+        // Remembered from before the setting was switched on
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.equal(sentData()[0].title, title)
+        client.sent.length = 0
+        storage.state.stripUrlPath = true
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected],
+        )
+        client.sent.length = 0
+        useTab(makeTab({ url: 'https://next.example/', title: 'Next' }))
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected, 'Next'],
+        )
+    })
+}
+
+test('stripUrlPath shortens a remembered URL title', async () => {
+    useTab(
+        makeTab({
+            url: 'https://open.example/a?q=1',
+            title: 'open.example/a?q=1',
+        }),
+    )
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    client.sent.length = 0
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ url: 'https://next.example/', title: 'Next' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['open.example', 'Next'],
+    )
+})
+
 test('stripUrlPath still decodes punycode hosts', async () => {
     storage.state.stripUrlPath = true
     useTab(makeTab({ url: 'https://xn--bcher-kva.example/books?id=1' }))

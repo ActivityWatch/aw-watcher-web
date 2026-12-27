@@ -49,6 +49,37 @@ function decodeURL(url: string): string {
   }
 }
 
+// Browsers title a page that is still loading, or has no title, with its own
+// URL: without scheme, credentials and `www.`, and with some escapes decoded.
+// With "Strip URL path" on, that title would give the path away. Page titles
+// that only mention a URL are left alone.
+function stripUrlTitle(title: string, url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return title
+  }
+  const plain = (text: string) =>
+    text
+      .replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+        try {
+          return decodeURIComponent(escapes)
+        } catch {
+          return escapes
+        }
+      })
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+      .replace(/^www\./i, '')
+      .replace(/\/$/, '')
+  const host = punycode.toUnicode(parsed.host)
+  const path = `${parsed.pathname}${parsed.search}${parsed.hash}`
+  const isUrl = [host, parsed.host].some(
+    (h) => plain(`${h}${path}`) === plain(title),
+  )
+  return isUrl ? host || parsed.protocol : title
+}
+
 // Stored URLs use Unicode hosts for display. Also re-check the browser's
 // ASCII-host representation so newly added punycode prefixes stop replay.
 function isExcludedUrl(url: string, exclusions: CaptureExclusions): boolean {
@@ -75,7 +106,7 @@ function isExcludedEvent(
 // What both replay paths (the closing heartbeat before an excluded page and the
 // ordinary previous-data send) do with a remembered event: drop a referrer a rule
 // now covers, matched on the raw URL before "Strip URL path" can shorten it past
-// a URL-prefix rule, then shorten url and referrer if stripping is on. Mutates.
+// a URL-prefix rule, then shorten url, title and referrer if stripping is on. Mutates.
 function prepareRememberedEvent(
   data: IEvent['data'],
   exclusions: CaptureExclusions,
@@ -88,6 +119,7 @@ function prepareRememberedEvent(
     delete data.referrer
   }
   if (!stripUrlPath) return
+  data.title = stripUrlTitle(data.title as string, data.url as string)
   data.url = decodeURL(sanitizeUrl(data.url as string))
   if (data.referrer) {
     data.referrer = decodeURL(sanitizeUrl(data.referrer as string))
@@ -199,7 +231,7 @@ async function heartbeat(
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
     url: decodeURL(stripUrlPath ? sanitizeUrl(url) : url),
-    title,
+    title: stripUrlPath ? stripUrlTitle(title, url) : title,
     audible: audible ?? false,
     incognito,
     tabCount: tabCount,

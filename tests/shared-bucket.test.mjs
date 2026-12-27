@@ -83,7 +83,9 @@ async function profile(name) {
                     "from 'webextension-polyfill'",
                     `from '${up}stub-browser.mjs'`,
                 )
-                .replace("from 'p-retry'", `from '${up}p-retry.mjs'`),
+                .replace("from 'p-retry'", `from '${up}p-retry.mjs'`)
+                // The CommonJS build has no named exports.
+                .replace("'punycode.js'", "'punycode.js/punycode.es6.js'"),
         )
     }
     const load = (file) => import(pathToFileURL(join(out, file)).href)

@@ -393,8 +393,9 @@ function toggleDomainOnlyInput(): void {
 }
 
 function hideUnsupportedOptions(): void {
-  // Firefox servers may refuse queries from the popup's origin.
-  if (config.targetBrowser === 'firefox') {
+  // Firefox servers may refuse queries from the popup's origin, and Safari's
+  // window names are not matched, so the popup would never show a line.
+  if (config.targetBrowser === 'firefox' || config.targetBrowser === 'safari') {
     const option = document.querySelector<HTMLElement>('#domainTimeOption')
     if (option) option.hidden = true
   }

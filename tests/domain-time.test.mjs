@@ -130,7 +130,7 @@ test('only time with the browser in front and the user present counts', () => {
     )
     assert.deepEqual(query.slice(2), [
         'window = flood(query_bucket(find_bucket("aw-watcher-window_", "bob-pc")));',
-        String.raw`window = filter_keyvals_regex(window, "app", "(?i)(?:^com\.google\.Chrome$|^com\.google\.ChromeDev$|^org\.chromium\.Chromium$|^(google[-_ ]?chrome|chrome|chromium))");`,
+        String.raw`window = filter_keyvals_regex(window, "app", "(?i)(?:^com\.google\.Chrome$|^com\.google\.ChromeDev$|^org\.chromium\.Chromium$|^company\.thebrowser\.dia$|^(google[-_ ]?chrome|chrome|chromium|ungoogled[-_ ]?chromium|arc(\.exe)?$|dia(\.exe)?$|helium(\.exe)?$|roar(\.exe)?$))");`,
         'afk = flood(query_bucket(find_bucket("aw-watcher-afk_", "bob-pc")));',
         'not_afk = filter_keyvals(afk, "status", ["not-afk"]);',
         'window = filter_period_intersect(window, not_afk);',
@@ -150,6 +150,26 @@ test('the app pattern matches the names the window watcher reports', () => {
     for (const name of ['msedge.exe', 'Microsoft-edge', 'com.microsoft.Edge'])
         assert.ok(app.test(name), name)
     for (const name of ['Google-chrome', 'com.microsoft.Edgeless'])
+        assert.equal(app.test(name), false, name)
+})
+
+test('Chromium forks that run the Chrome build count as chrome', () => {
+    const { query } = build('bucket', 'https://example.com/', CHROME)
+    const source = query[3].match(/"app", "\(\?i\)(.*)"\);$/)[1]
+    const app = new RegExp(source, 'i')
+    for (const name of [
+        'Arc',
+        'arc.exe',
+        'Dia',
+        'dia.exe',
+        'company.thebrowser.dia',
+        'Helium',
+        'Roar',
+        'Ungoogled-Chromium',
+        'ungoogled chromium',
+    ])
+        assert.ok(app.test(name), name)
+    for (const name of ['archive', 'Dialog', 'Diagrams'])
         assert.equal(app.test(name), false, name)
 })
 

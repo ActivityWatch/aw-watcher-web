@@ -10,8 +10,12 @@ const appNames: Record<string, { exact: string[]; pattern: string }> = {
       'com.google.Chrome',
       'com.google.ChromeDev',
       'org.chromium.Chromium',
+      'company.thebrowser.dia',
     ],
-    pattern: '^(google[-_ ]?chrome|chrome|chromium)',
+    // Arc, Dia, Helium, Roar and Ungoogled Chromium run the Chrome build, so
+    // their events land in the chrome bucket by default.
+    pattern:
+      '^(google[-_ ]?chrome|chrome|chromium|ungoogled[-_ ]?chromium|arc(\\.exe)?$|dia(\\.exe)?$|helium(\\.exe)?$|roar(\\.exe)?$)',
   },
   opera: { exact: ['com.opera.Opera'], pattern: '(opera)' },
   brave: { exact: ['com.brave.Browser'], pattern: '(brave)' },

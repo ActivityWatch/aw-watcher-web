@@ -20,8 +20,41 @@ triggers an update. As with tab titles and URLs, group names may contain sensiti
 information and are recorded in your local ActivityWatch data. These fields capture
 context only: they do not automatically create categories or task reports.
 
+An optional `referrer` field records the page's `document.referrer`, i.e. the
+page you came from. It is off by default; enable **Referrer** in the
+extension settings. Enabling it asks for an optional permission to read the
+referrer from pages: `scripting` on Chrome and Safari (which already have host
+access) and access to all websites on Firefox. Unticking the setting and saving
+removes the permission again. The field is omitted when a page has no referrer
+or cannot be scripted (browser-internal pages, extension stores, some PDF
+viewers). Browsers usually shorten cross-site referrers to the origin, but
+same-site referrers can include full paths and query strings, so treat this
+field like the URL itself: it may contain sensitive information. When only
+the host of URLs is recorded, the referrer is shortened in the same way.
+
 **Learn more:** [Watchers][docs-watchers] • [Architecture][docs-architecture] •
 [Buckets and events][docs-buckets-and-events]
+
+## Time on the current site
+
+Enable **Show time on the current site today in the popup** in the extension's
+settings to see recorded time for the active tab's exact hostname since local
+midnight. The option is off by default. It makes one server query when the popup
+opens, not a background polling loop.
+
+The total is what the web UI counts for this browser: the time its window was in
+front with the site open while you were not away, so it needs the window and AFK
+watchers on the same computer. It uses this browser's bucket across profiles,
+includes all ports on the hostname, and keeps subdomains separate. Internal
+pages and non-HTTP(S) URLs do not show a total. If the server or a bucket is
+unavailable, the popup shows an unavailable message rather than a misleading
+zero.
+
+The option is not offered in Firefox: recent aw-server releases restrict the
+built-in `moz-extension://*` allowance to watcher writes and server info, so the
+popup could not query.
+
+Developer checks: `make test-fast` and `make typecheck`.
 
 ## Background media capture (experimental, opt-in)
 
@@ -49,7 +82,8 @@ omitted when unknown) has type `web.tab.audible`. Each event contains one set:
 Records are sorted by numeric `tabId`, so simultaneous playback is one state,
 not alternating per-tab heartbeats. IDs are local to a browser session, not
 stable across restarts/devices. Incognito tabs and tabs missing URL/title are
-excluded. An empty set is `{"tabs": []}`. Foreground event data is unchanged.
+excluded, as are tabs matching your capture exclusion rules. An empty set is
+`{"tabs": []}`. Foreground event data is unchanged.
 
 Capture uses the existing initial/minute alarm cadence and 80-second pulsetime.
 Unchanged consecutive sets extend duration; a changed/empty set starts a new
@@ -123,6 +157,42 @@ Due to the above issue, a privacy notice must be displayed to comply with the Mo
     }
 }
 ```
+
+## Capture exclusions
+
+In the extension settings, optionally list hostnames (one per line) or
+URL prefixes (not patterns). For example, `private.example` excludes
+that hostname but not its subdomains; `*.private.example` includes them;
+`chrome://newtab/` excludes Chrome's new-tab page. A URL prefix must include its
+scheme (`http`, `https`, `file`, `about`, `chrome`, `edge` or an extension
+scheme). A port (`private.example:443`)
+or a pasted `https://private.example` is accepted and normalized. Lines that do
+not reduce to a bare host are refused on save with a message rather than stored
+as rules that never match. Single-label intranet hosts such as `nas` and
+`my_host` are also accepted. URL prefixes match both the text entered and its
+browser-normalized URL form (scheme/host case, punycode, and percent-encoding).
+Path case is significant: `https://example.com/Private/` does not match
+`https://example.com/private/`. Blank lists preserve normal tracking. These rules
+apply before this extension logs or sends a matching tab's URL and title. The
+same rules apply to the optional referrer: a page on an excluded host or prefix
+is never recorded as the referrer of the next page, even with "strip URL path"
+on.
+
+Existing history is not deleted, desktop window watchers may still record the
+browser window title, and a previously recorded permitted event can retain its
+normal heartbeat tail (up to 80 seconds). Returning from an excluded tab starts
+a fresh heartbeat rather than extending the previous event across that gap.
+
+## URL in Window Title
+
+Window watchers such as [aw-watcher-window](https://github.com/ActivityWatch/aw-watcher-window) only see the browser's window title, which on most platforms doesn't include the URL. Enabling **Show URL in window title** in the extension settings adds the active page's URL to the window title, so they can categorize browser activity by site. It is off by default.
+
+- **Firefox** prepends `<url> - ` to the window title. The page and tab titles are not changed.
+- **Chromium browsers** have no API for the window title, so the extension appends ` - <url>` to the page title, which Chromium uses as the window title. This is also visible in the tab strip and history. It follows in-page navigation (`pushState`, `#fragment` changes). It can't change built-in pages (`chrome://`, the New Tab page, the Chrome Web Store, the PDF viewer), and has no effect on windows renamed with Chrome's "Name window". The URL is removed again before the title is recorded in the web watcher bucket.
+
+"Strip URL path" is a separate setting and does not apply here: with **Show URL in window title** on, the full address goes into the window title unless **Domain only** is on too. By default the full URL is shown, e.g. `https://example.com/docs?page=2`. Window titles can be read by other apps and appear when sharing your screen, so turn on **Domain only** to show just the domain instead, e.g. `example.com/`. The domain is followed by `/`, so a rule matching `example.com/` won't match `example.com-other.net`. For loopback hosts (`localhost`, `*.localhost`, `127.x.x.x`, `[::1]`) the port is included too, e.g. `localhost:3000/`, since local servers often differ only by port.
+
+The address of a page covered by your capture exclusions is never added to the title.
 
 ## Building from Source
 

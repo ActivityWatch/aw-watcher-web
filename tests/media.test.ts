@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   hostname: vi.fn(),
   profile: vi.fn(),
   strip: vi.fn(),
+  exclusions: vi.fn(),
 }))
 vi.mock('webextension-polyfill', () => ({
   default: {
@@ -30,6 +31,7 @@ vi.mock('../src/storage', () => ({
   getHostname: mocks.hostname,
   getProfileName: mocks.profile,
   getStripUrlPath: mocks.strip,
+  getCaptureExclusions: mocks.exclusions,
 }))
 vi.mock('../src/background/url', () => ({ decodeURL: (url: string) => url }))
 
@@ -61,6 +63,7 @@ beforeEach(() => {
   mocks.browser.mockResolvedValue('firefox')
   mocks.hostname.mockResolvedValue('host')
   mocks.strip.mockResolvedValue(false)
+  mocks.exclusions.mockResolvedValue({ hostnames: [], urlPrefixes: [] })
   client = {
     heartbeat: vi.fn().mockResolvedValue(undefined),
     ensureBucket: vi.fn().mockResolvedValue(undefined),
@@ -100,6 +103,23 @@ describe('audible set capture', () => {
     expect(client.heartbeat.mock.calls[0][2].data.tabs).toEqual([
       { tabId: 18, url: 'https://example.com/', title: 'Tab 18' },
       { tabId: 19, url: 'http://localhost:5600/', title: 'Tab 19' },
+    ])
+  })
+
+  it('leaves out tabs a capture exclusion rule covers, like foreground heartbeats', async () => {
+    mocks.exclusions.mockResolvedValue({
+      hostnames: ['*.private.example'],
+      urlPrefixes: ['https://example.com/secret/'],
+    })
+    mocks.query.mockResolvedValue([
+      tab(18, { url: 'https://example.com/secret/video' }),
+      tab(19, { url: 'https://app.private.example/watch' }),
+      tab(20, { url: 'https://example.com/public' }),
+    ])
+    const media = createMediaCapture(client as any)
+    await media.sample(new Date('2026-10-03T09:00:00Z'))
+    expect(client.heartbeat.mock.calls[0][2].data.tabs).toEqual([
+      { tabId: 20, url: 'https://example.com/public', title: 'Tab 20' },
     ])
   })
 

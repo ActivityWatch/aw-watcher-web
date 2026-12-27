@@ -36,6 +36,7 @@ vi.mock('../src/background/client', () => ({
   loadApiKey: async () => {},
   loadClientSettings: async () => {},
   detectHostname: vi.fn(),
+  trackHostnameLookup: (lookup: Promise<unknown>) => lookup,
 }))
 vi.mock('../src/background/media', () => ({
   createMediaCapture: () => ({

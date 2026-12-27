@@ -2,7 +2,13 @@ import browser from 'webextension-polyfill'
 import type { AWClient, IEvent } from 'aw-client'
 import config from '../config'
 import { getActiveWindowTab, getBrowser, sanitizeUrl } from './helpers'
-import { getHostname, getProfileName, getStripUrlPath } from '../storage'
+import {
+  getCaptureExclusions,
+  getHostname,
+  getProfileName,
+  getStripUrlPath,
+} from '../storage'
+import { isCaptureExcluded } from '../capture-exclusions'
 import { decodeURL } from './url'
 
 interface AudibleTab {
@@ -123,6 +129,9 @@ export function createMediaCapture(client: AWClient) {
       // Same rule as foreground heartbeats: with 'Strip URL path' on, store only
       // scheme://host:port/ so tokens and private paths never reach the bucket.
       const stripUrlPath = await getStripUrlPath()
+      // A site excluded from foreground capture must not reappear here just
+      // because it is playing audio in the background.
+      const exclusions = await getCaptureExclusions()
       const tabs: AudibleTab[] = audible
         .filter(
           (tab) =>
@@ -132,7 +141,8 @@ export function createMediaCapture(client: AWClient) {
             // `audible` stays true for a tab the user muted; the README and
             // settings promise muted playback is not recorded.
             !tab.mutedInfo?.muted &&
-            Boolean(tab.url && tab.title),
+            Boolean(tab.url && tab.title) &&
+            !isCaptureExcluded(tab.url!, exclusions),
         )
         .map((tab) => ({
           tabId: tab.id!,

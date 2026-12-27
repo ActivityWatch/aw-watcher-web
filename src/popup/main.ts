@@ -1,5 +1,9 @@
 import browser from 'webextension-polyfill'
 import config from '../config'
+import { AWClient, FetchError } from 'aw-client'
+import { getBucketId } from '../background/client'
+import { getBrowser } from '../background/helpers'
+import { buildDomainTimeQuery, formatDuration } from './domain-time'
 import {
   getBaseUrl,
   getConsentStatus,
@@ -7,11 +11,18 @@ import {
   getSyncStatus,
   setEnabled,
   watchSyncDate,
+  watchSyncErrorStatus,
   watchSyncSuccess,
   getBrowserName,
   getHostname,
   getProfileName,
+  getSharedBucket,
+  isSharedBucketActive,
+  getApiKey,
+  getShowDomainTime,
+  getSyncErrorStatus,
 } from '../storage'
+import { connectionHint } from './connectionHint'
 import { createSettingsOpener } from './settings'
 
 function setConnected(connected: boolean | undefined) {
@@ -23,11 +34,42 @@ function setConnected(connected: boolean | undefined) {
   connectedIcon.style.setProperty('color', connectedColor)
 }
 
+// Storage events come in pairs (status, then flag) and each one renders from a
+// fresh read, so only the newest render may write.
+let hintRender = 0
+
+async function setConnectionHint() {
+  const render = ++hintRender
+  const hint = document.getElementById('status-connection-hint')
+  if (!hint) throw Error('Connection hint is not defined')
+  const [{ success }, baseUrl, status, consentStatus] = await Promise.all([
+    getSyncStatus(),
+    getBaseUrl(),
+    getSyncErrorStatus(),
+    getConsentStatus(),
+  ])
+  const consentPending = Boolean(
+    consentStatus.required && !consentStatus.consent,
+  )
+  if (render !== hintRender) return
+  const text = connectionHint(baseUrl, success, status, consentPending)
+  hint.textContent = text ?? ''
+  hint.hidden = text === undefined
+}
+
 function setSyncDate(date: string | undefined) {
   const lastSyncString = date ? new Date(date).toLocaleString() : 'never'
   const statusLastSync = document.getElementById('status-last-sync')
   if (!statusLastSync) throw Error('Status last sync is not defined')
   statusLastSync.innerHTML = lastSyncString
+}
+
+async function renderSharedBucketWarning(enabled: boolean) {
+  const warning = document.getElementById('shared-bucket-warning')
+  if (!warning) throw Error('Shared bucket warning is not defined')
+  warning.hidden = !(
+    enabled && isSharedBucketActive(await getSharedBucket(), new Date())
+  )
 }
 
 async function renderStatus() {
@@ -60,11 +102,20 @@ async function renderStatus() {
 
   // Connected
   setConnected(syncStatus.success)
-  watchSyncSuccess(setConnected)
+  setConnectionHint()
+  watchSyncSuccess((success) => {
+    setConnected(success)
+    setConnectionHint()
+  })
+  // A failure that changes from "unreachable" to HTTP 401 leaves the sync flag
+  // false, so its change event never fires: refresh on the status too.
+  watchSyncErrorStatus(() => setConnectionHint())
 
   // Last sync
   setSyncDate(syncStatus.date)
   watchSyncDate(setSyncDate)
+
+  await renderSharedBucketWarning(enabled)
 
   // Testing
   if (config.isDevelopment) {
@@ -99,6 +150,49 @@ async function renderStatus() {
   profileElement.innerText = profileName ?? 'default'
 }
 
+async function renderDomainTime() {
+  const line = document.getElementById('domain-time')!
+  try {
+    if (!(await getShowDomainTime())) return
+    const [tab] = await browser.tabs.query({
+      active: true,
+      currentWindow: true,
+    })
+    const request = buildDomainTimeQuery(await getBucketId(), tab?.url, {
+      browser: await getBrowser(),
+      hostname: await getHostname(),
+    })
+    if (!request) return
+
+    line.hidden = false
+    line.textContent = `Today on ${request.hostname}: loading…`
+    line.title =
+      'Time this browser was in front with this site open, while you were not away, as the web UI counts it. Updated when the popup opens.'
+    const client = new AWClient('aw-popup', {
+      testing: config.isDevelopment,
+      baseURL: await getBaseUrl(),
+      token: await getApiKey(),
+      timeout: 5000,
+    })
+    const [seconds] = await client.query(request.timeperiods, request.query)
+    if (
+      typeof seconds !== 'number' ||
+      !Number.isFinite(seconds) ||
+      seconds < 0
+    ) {
+      throw Error('Invalid duration returned by server')
+    }
+    line.textContent = `Today on ${request.hostname}: ${formatDuration(seconds)}`
+  } catch (error) {
+    if (!line.hidden)
+      line.textContent =
+        error instanceof FetchError && error.response.status === 403
+          ? 'Time today unavailable — server denied query access (see settings).'
+          : 'Time today unavailable — check the ActivityWatch server.'
+    console.warn('Unable to load time on current site:', error)
+  }
+}
+
 function domListeners() {
   const enabledCheckbox = document.getElementById('status-enabled-checkbox')
   if (!(enabledCheckbox instanceof HTMLInputElement))
@@ -106,6 +200,7 @@ function domListeners() {
   enabledCheckbox.addEventListener('change', async () => {
     const enabled = enabledCheckbox.checked
     setEnabled(enabled)
+    renderSharedBucketWarning(enabled)
   })
 
   const consentButton = document.getElementById('status-consent-btn')!
@@ -175,3 +270,4 @@ async function initSupportNudge() {
 renderStatus()
 domListeners()
 initSupportNudge()
+void renderDomainTime()

@@ -47,6 +47,7 @@ export const state = {
 }
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
+export const getReferrerEnabled = async () => false
 export const getStripUrlPath = async () => state.stripUrlPath
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
@@ -57,6 +58,7 @@ export const getBrowserNameUserSelected = async () => state.browserNameUserSelec
 export const setBrowserName = async (name) => {
   state.browserName = name
 }
+export const getCaptureExclusions = async () => ({ hostnames: [], urlPrefixes: [] })
 `
 
 const STUB_CLIENT = `
@@ -82,9 +84,13 @@ const MODULE_MAP = {
     '../config': './stub-config.mjs',
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
+    '../capture-exclusions': './capture-exclusions.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     './url': './url.mjs',
+    // Passes the browser-reported title through; url-in-title.test.mjs
+    // covers the real one.
+    './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     'punycode.js': pathToFileURL(require.resolve('punycode.js/punycode.es6.js'))
         .href,
@@ -123,6 +129,11 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            // A test can set globalThis.originalTitle to stand in for the
+            // page's answer; otherwise the reported title passes through.
+            'stub-url-in-title.mjs':
+                'export const originalTitle = async (id, url, title) =>\n' +
+                '    globalThis.originalTitle ? globalThis.originalTitle(id, url, title) : title\n',
         }
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
@@ -132,6 +143,16 @@ async function loadFixture() {
             const js = rewriteImports(transpile(source, `${name}.ts`))
             await writeFile(join(dir, `${name}.mjs`), js)
         }
+        const exclusionsSource = await readFile(
+            join(SRC_DIR, '../capture-exclusions.ts'),
+            'utf8',
+        )
+        await writeFile(
+            join(dir, 'capture-exclusions.mjs'),
+            rewriteImports(
+                transpile(exclusionsSource, 'capture-exclusions.ts'),
+            ),
+        )
         const load = (name) => import(pathToFileURL(join(dir, name)).href)
         return {
             cleanup,
@@ -808,4 +829,27 @@ test('sound on a page with a ticking title is sent at once and does not free the
     tab.title = '0:09'
     await update(tab.id, { title: tab.title }, tab)
     assert.equal(client.sent.length, 2, 'the title still waits')
+})
+
+test('the heartbeat records the page title without the URL suffix', async (t) => {
+    t.after(() => delete globalThis.originalTitle)
+    const asked = []
+    globalThis.originalTitle = async (id, url, title) => {
+        asked.push([id, url, title])
+        return 'Example'
+    }
+    useTab(makeTab({ title: 'Example - https://example.com/' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(asked, [
+        [1, 'https://example.com/', 'Example - https://example.com/'],
+    ])
+    assert.deepEqual(sentData(), [BASE])
+})
+
+test('a tab that changed while its title was read is not sent', async (t) => {
+    t.after(() => delete globalThis.originalTitle)
+    globalThis.originalTitle = async () => undefined
+    useTab(makeTab())
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [])
 })

@@ -108,6 +108,11 @@ async function savePort(
                 getBrowser: async () => 'firefox',
             },
             '../config': { isDevelopment },
+            '../capture-exclusions': loadSource(
+                'capture-exclusions.ts',
+                {},
+                { URL },
+            ),
         },
         { document },
     )

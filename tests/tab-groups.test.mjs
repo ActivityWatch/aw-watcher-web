@@ -526,6 +526,8 @@ for (const [url, title, expected] of [
         'open.example/a%20b/å?q=x%20y&e=%2F',
         'open.example',
     ],
+    ['https://example.xn--p1ai:8443/a', 'example.рф:8443/a', 'example.рф:8443'],
+    ['https://example.xn--p1ai:8443/a', 'Own title', 'Own title'],
     ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
     ['data:text/plain,secret%20token', 'data:text/plain,secret token', 'data:'],
     [

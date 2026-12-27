@@ -55,11 +55,15 @@ function decodeURL(url: string): string {
 // that only mention a URL are left alone.
 function stripUrlTitle(title: string, url: string): string {
   let parsed: URL
+  let host: string
   try {
     parsed = new URL(url)
+    // Without the port, which punycode takes for a part of the last label.
+    host = punycode.toUnicode(parsed.hostname)
   } catch {
     return title
   }
+  if (parsed.port) host += `:${parsed.port}`
   const plain = (text: string) => {
     const decoded = text.replace(
       /%[0-7][0-9a-f]|(?:%[89a-f][0-9a-f])+/gi,
@@ -76,7 +80,6 @@ function stripUrlTitle(title: string, url: string): string {
       : decoded
     return rest.replace(/^www\./i, '').replace(/\/$/, '')
   }
-  const host = punycode.toUnicode(parsed.host)
   const path = `${parsed.pathname}${parsed.search}${parsed.hash}`
   const isUrl = [host, parsed.host].some(
     (h) => plain(`${h}${path}`) === plain(title),

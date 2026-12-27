@@ -917,3 +917,25 @@ test('a title update that fails before sending does not suppress the next title'
         ['Second'],
     )
 })
+
+test('a title set right after an empty one is sent, and the ones after it wait', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T08:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 332 }))
+    // The browser reports these without waiting for the earlier ones to finish.
+    const updates = ['', 'Inbox (1)', 'Inbox (2)'].map((title) => {
+        tab.title = title
+        return heartbeat.tabUpdatedListener(CLIENT)(
+            tab.id,
+            { title },
+            { ...tab },
+        )
+    })
+    await Promise.all(updates)
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Inbox (1)'],
+    )
+})

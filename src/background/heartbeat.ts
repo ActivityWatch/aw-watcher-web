@@ -383,29 +383,29 @@ function isTitleSettling(tabId: number, now: Date): boolean {
   return start !== undefined && now.getTime() - start < TITLE_SETTLE_MS
 }
 
-// Returns the window entry it opened, or undefined when the update is throttled.
-function throttleTitleOnlyUpdate(
+function isTitleThrottled(
   tabId: number,
   url: string | undefined,
   now: Date,
-): TitleThrottleEntry | undefined {
-  const windowMs = config.heartbeat.intervalInSeconds * 1000
+): boolean {
   const last = lastTitleOnlyUpdate.get(tabId)
-  if (
-    last &&
+  return (
+    last !== undefined &&
     last.url === url &&
-    now.getTime() - last.at < windowMs &&
-    !isTitleSettling(tabId, now)
-  ) {
-    return undefined
-  }
+    now.getTime() - last.at < config.heartbeat.intervalInSeconds * 1000
+  )
+}
+
+function openTitleWindow(tabId: number, url: string | undefined, now: Date) {
+  // The tab got a new title context while this update was queued.
+  const start = titleContextStart.get(tabId)
+  if (start !== undefined && start > now.getTime()) return
   // Drop expired entries so closed tabs do not accumulate.
+  const windowMs = config.heartbeat.intervalInSeconds * 1000
   for (const [id, entry] of lastTitleOnlyUpdate) {
     if (now.getTime() - entry.at >= windowMs) lastTitleOnlyUpdate.delete(id)
   }
-  const entry = { url, at: now.getTime() }
-  lastTitleOnlyUpdate.set(tabId, entry)
-  return entry
+  lastTitleOnlyUpdate.set(tabId, { url, at: now.getTime() })
 }
 
 export const tabUpdatedListener =
@@ -431,41 +431,30 @@ export const tabUpdatedListener =
       changeInfo.url === undefined &&
       changeInfo.groupId === undefined &&
       changeInfo.audible === undefined
-    // Opened now, so that updates arriving while this one is queued are
-    // throttled, and released below if this update sends no heartbeat.
-    const throttleEntry = titleOnly
-      ? throttleTitleOnlyUpdate(tabId, tab.url, now)
-      : undefined
-    if (titleOnly && throttleEntry === undefined) return
+    const tabSnapshot = snapshotTab(tab)
+    const throttled = () => isTitleThrottled(tabId, tabSnapshot.url, now)
+    const limited = titleOnly && !isTitleSettling(tabId, now)
+    if (limited && throttled()) return
     // Navigation (including away and back to the same URL) and group changes
     // start a new context whose first title update must not inherit the old window.
     if (changeInfo.url !== undefined || changeInfo.groupId !== undefined) {
       startTitleContext(tabId, now)
     }
 
-    const tabSnapshot = snapshotTab(tab)
     // Resolve foreground eligibility at event time, even if a send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
     // A paused event can be dropped without ever awaiting this lookup.
     activeTabId.catch(() => undefined)
-    let sent = false
-    try {
-      await queueHeartbeat(async () => {
-        if ((await activeTabId) !== tabId) return
+    await queueHeartbeat(async () => {
+      if ((await activeTabId) !== tabId) return
+      // An update queued before this one may have been sent in the meantime.
+      if (limited && throttled()) return
 
-        const tabs = await getTabs()
-        console.debug('Sending heartbeat for tab update')
-        sent = await heartbeat(client, tabSnapshot, tabs.length, now)
-      })
-    } finally {
-      // An update for a background tab, without a title or while paused must
-      // not suppress the next real title (#306).
-      if (
-        !sent &&
-        throttleEntry &&
-        lastTitleOnlyUpdate.get(tabId) === throttleEntry
-      ) {
-        lastTitleOnlyUpdate.delete(tabId)
-      }
-    }
+      const tabs = await getTabs()
+      console.debug('Sending heartbeat for tab update')
+      const sent = await heartbeat(client, tabSnapshot, tabs.length, now)
+      // Only a title that was sent holds back the next ones. An update without
+      // a title, or while paused, must not suppress the real title (#306).
+      if (titleOnly && sent) openTitleWindow(tabId, tabSnapshot.url, now)
+    })
   }

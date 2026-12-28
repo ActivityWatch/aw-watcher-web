@@ -174,3 +174,25 @@ test('a sample queued before a pause still extends the page it followed', async 
     await queued
     assert.equal(w.recorded(0, 60), 60, JSON.stringify(w.events))
 })
+
+test('two pauses while a heartbeat is being sent are both kept out', async () => {
+    const w = setup()
+    let queued
+    w.hooks.sending = async () => {
+        w.hooks.sending = undefined
+        w.at(5)
+        await w.setEnabled(false)
+        w.at(15)
+        await w.setEnabled(true)
+        w.at(20)
+        queued = w.alarm()
+        w.at(25)
+        await w.setEnabled(false)
+        w.at(35)
+        await w.setEnabled(true)
+        w.at(40)
+    }
+    await w.alarm()
+    await queued
+    assert.equal(w.recorded(5, 15), 0, JSON.stringify(w.events))
+})

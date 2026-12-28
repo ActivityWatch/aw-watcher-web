@@ -107,10 +107,19 @@ type Enabled = boolean
 export const waitForEnabled = () => waitForKey('enabled', true)
 export const getEnabled = (): Promise<Enabled> =>
   browser.storage.local.get('enabled').then((_) => Boolean(_.enabled))
-export const setEnabled = (enabled: Enabled) =>
-  browser.storage.local.set(
-    enabled ? { enabled } : { enabled, pausedAt: Date.now() },
-  )
+// The times of the last pauses, kept so that a heartbeat held up by a slow server
+// can tell whether any of them lies between it and a later sample (#342).
+const PAUSES_KEPT = 20
+export const setEnabled = async (enabled: Enabled) => {
+  if (enabled) return browser.storage.local.set({ enabled })
+  const { pauses } = await browser.storage.local.get('pauses')
+  return browser.storage.local.set({
+    enabled,
+    pauses: [...(Array.isArray(pauses) ? pauses : []), Date.now()].slice(
+      -PAUSES_KEPT,
+    ),
+  })
+}
 
 export const getShowDomainTime = (): Promise<boolean> =>
   browser.storage.local
@@ -159,13 +168,17 @@ export const getHeartbeatData = (
   at: Date,
 ): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
-    .get(['heartbeatData', 'heartbeatAt', 'pausedAt'])
-    .then(({ heartbeatData, heartbeatAt, pausedAt }) =>
-      typeof pausedAt === 'number' &&
-      // A pause after the sample, or in the future if the clock was set back
-      // since, does not separate them.
-      pausedAt <= at.getTime() &&
-      !(Number(heartbeatAt) > pausedAt)
+    .get(['heartbeatData', 'heartbeatAt', 'pauses'])
+    .then(({ heartbeatData, heartbeatAt, pauses }) =>
+      // A pause in the future, if the clock was set back since, does not
+      // separate them.
+      Array.isArray(pauses) &&
+      pauses.some(
+        (pause) =>
+          typeof pause === 'number' &&
+          pause <= at.getTime() &&
+          !(Number(heartbeatAt) > pause),
+      )
         ? null
         : (heartbeatData as HeartbeatData | null | undefined),
     )

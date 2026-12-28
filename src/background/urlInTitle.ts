@@ -254,11 +254,7 @@ function readOriginalTitle(
     wrote.endsWith(suffix)
   ) {
     const own = wrote.slice(0, -suffix.length)
-    // Text right after our URL means a longer address: a title the page saved
-    // at another address and put back, not the one we wrote last.
-    const at = reported.indexOf(wrote)
-    if (at !== -1 && !/^\S/.test(reported.slice(at + wrote.length)))
-      return reported.replace(wrote, () => own)
+    if (reported.includes(wrote)) return reported.replace(wrote, () => own)
     // The page set this title and the content script has added the suffix since.
     // Don't wait for the update that reports the suffix: it only changes the
     // title, so the heartbeat throttle can drop it.

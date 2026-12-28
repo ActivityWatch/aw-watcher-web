@@ -68,7 +68,7 @@ export function chromiumPage({
                 const { func, args, target } = injection
                 lastInjection = injection
                 assert.equal(target.tabId, 7)
-                if (rejectInjection) throw Error('Cannot access this page')
+                if (rejectInjection) throw Error(rejectInjection)
                 // A renderer blocked by a dialog never settles the injection.
                 if (hangInjection) return new Promise(() => {})
                 // Serialization catches accidental closure references in injected code.
@@ -78,6 +78,7 @@ export function chromiumPage({
                         location,
                         document,
                         args,
+                        URL,
                     },
                 )
                 return [{ result }]
@@ -98,8 +99,8 @@ export function chromiumPage({
     const page = {
         document,
         location,
-        rejectInjection: () => {
-            rejectInjection = true
+        rejectInjection: (message = 'Cannot access this page') => {
+            rejectInjection = message
         },
         hangInjection: () => {
             hangInjection = true
@@ -208,4 +209,3 @@ export function chromiumPage({
     }
     return page
 }
-

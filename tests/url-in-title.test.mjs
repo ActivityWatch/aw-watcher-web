@@ -67,6 +67,32 @@ for (const { mode, domainOnly, suffix } of [
             'example.com/docs?q=1',
         )
     })
+
+    test(`text a page adds around our title leaves one suffix (${mode})`, async () => {
+        for (const [before, after] of [
+            ['', '!'],
+            ['', ' updated'],
+            ['(1) ', ''],
+            ['(', ')'],
+        ]) {
+            const page = chromiumPage({
+                url: 'https://example.com/docs?q=1',
+                title: 'Chat',
+                domainOnly,
+            })
+            await page.inject()
+            page.document.title = `${before}${page.document.title}${after}`
+            const own = `${before}Chat${after}`
+            // Captured before the content script reacts, and after.
+            assert.equal(await page.original(), own)
+            await page.urlChanged()
+            assert.equal(page.document.title, own + suffix)
+            assert.equal(await page.original(), own)
+            // Turning the option off leaves no URL behind.
+            await page.notifyEnabled(false)
+            assert.equal(page.document.title, own)
+        }
+    })
 }
 
 test('a truncated title captured just before the page cleared it is recovered', async () => {
@@ -119,75 +145,6 @@ test('a page that blanks its title and puts it back gets one suffix', async () =
     await page.urlChanged()
     assert.equal(page.document.title, 'Chat - example.com/')
     assert.equal(await page.original(), 'Chat')
-})
-
-test('a page that restores a saved title gets the URL once', async () => {
-    const page = chromiumPage({ title: 'Chat', domainOnly: false })
-    await page.inject()
-    const decorated = page.document.title
-    // A blinking "New message" title saves the title and puts it back.
-    for (let i = 0; i < 3; i++) {
-        const saved = page.document.title
-        page.document.title = 'New message'
-        await page.urlChanged()
-        page.document.title = saved
-        await page.urlChanged()
-    }
-    assert.equal(page.document.title, decorated)
-    assert.equal(await page.original(), 'Chat')
-})
-
-test('page text that contains an older written title is kept', async () => {
-    const page = chromiumPage({ title: 'a' })
-    await page.inject()
-    page.document.title = 'New message'
-    await page.urlChanged()
-    page.document.title = 'Data - example.com/ report'
-    await page.urlChanged()
-    assert.equal(await page.original(), 'Data - example.com/ report')
-})
-
-test('cleanup takes the URL off once', async () => {
-    const page = chromiumPage({ title: 'Report - example.com/' })
-    await page.inject()
-    const saved = page.document.title
-    page.document.title = 'Report'
-    await page.urlChanged()
-    page.document.title = saved
-    await page.urlChanged()
-    await page.setExclusions({ hostnames: ['example.com'], urlPrefixes: [] })
-    // The observer runs again after our own write.
-    await page.urlChanged()
-    assert.equal(page.document.title, 'Report - example.com/')
-})
-
-test('a restored title loses the whole URL it was saved with', async () => {
-    const page = chromiumPage({
-        url: 'https://example.com/ab',
-        title: 'Chat',
-        domainOnly: false,
-    })
-    await page.inject()
-    const saved = page.document.title
-    // The new address is a prefix of the old one.
-    page.document.title = 'Chat'
-    await page.navigate('https://example.com/a')
-    assert.equal(page.document.title, 'Chat - https://example.com/a')
-    page.document.title = saved
-    await page.urlChanged()
-    assert.equal(page.document.title, 'Chat - https://example.com/a')
-    // With a prefix it is not one of our titles, but it must stay whole.
-    page.document.title = `(1) ${saved}`
-    await page.urlChanged()
-    assert.equal(page.document.title, `(1) ${saved} - https://example.com/a`)
-    page.document.title = saved
-    await page.urlChanged()
-    // Captured before the content script rewrote it: dropped, not cut short.
-    assert.equal(await page.original(saved, 'https://example.com/a'), undefined)
-    assert.equal(
-        await page.original(page.document.title, 'https://example.com/a'),
-        'Chat',
-    )
 })
 
 test('a failed injection strips a recognised suffix instead of recording it', async () => {

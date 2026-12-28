@@ -30,6 +30,8 @@ import { originalTitle } from './urlInTitle'
 // installed extension, so allow for that and 10 seconds to spare (#185).
 const MERGE_WINDOW_IN_SECONDS = config.heartbeat.intervalInSeconds + 40
 
+const VIEW_SOURCE = 'view-source:'
+
 function decodeURL(url: string): string {
   try {
     const parsed = new URL(url)
@@ -60,6 +62,13 @@ function decodeURL(url: string): string {
 // With "Strip URL path" on, that title would give the path away. Page titles
 // that only mention a URL are left alone.
 function stripUrlTitle(title: string, url: string): string {
+  // Chromium titles a page's source `view-source:site.test/path`, Firefox with
+  // the page's whole URL, credentials included.
+  if (url.startsWith(VIEW_SOURCE)) {
+    const prefix = title.startsWith(VIEW_SOURCE) ? VIEW_SOURCE : ''
+    const page = url.slice(VIEW_SOURCE.length)
+    return prefix + stripUrlTitle(title.slice(prefix.length), page)
+  }
   let parsed: URL
   let host: string
   try {
@@ -85,19 +94,21 @@ function stripUrlTitle(title: string, url: string): string {
       : bytes
     return rest.replace(/^www\./i, '').replace(/\/$/, '')
   }
+  const withCredentials = parsed.href
   parsed.username = ''
   parsed.password = ''
   const { href } = parsed
   // Nothing to give away. A remembered event comes by here again with its URL
   // already stripped, and has to stay as the server holds it.
-  if (plain(href) === plain(parsed.host)) return title
-  const forms = [href, href.replace(parsed.host, () => host)]
+  if (plain(withCredentials) === plain(parsed.host)) return title
+  const forms = [href, href.replace(parsed.host, () => host), withCredentials]
   // Chromium titles a local file with its name only.
   if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')
   const shown = plain(title)
   const isUrl = forms.some((form) =>
-    // Chromium cuts a longer URL to 4096 characters, in the middle.
-    title.length < 4096
+    // Chromium cuts a longer title to 4096 characters, in the middle. Any
+    // `view-source:` counted, but is gone here.
+    title.length < 4096 - VIEW_SOURCE.length
       ? plain(form) === shown
       : plain(form).startsWith(shown.slice(0, 1000)),
   )

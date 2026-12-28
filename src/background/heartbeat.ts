@@ -191,7 +191,7 @@ async function closePreviousEvent(
   end: Date,
   exclusions: CaptureExclusions,
 ) {
-  const previousData = await getHeartbeatData()
+  const previousData = await getPreviousData(end)
   // Persist the gap before network work: a failed close must not leave the
   // old page available to replay across later excluded samples. Even a
   // return to the same URL must start a fresh pulse.

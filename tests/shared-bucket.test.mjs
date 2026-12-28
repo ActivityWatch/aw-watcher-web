@@ -485,6 +485,26 @@ test('a page left over from the last session is not recorded again', async (t) =
     ])
 })
 
+test('focus lost long after the last heartbeat records nothing', async (t) => {
+    const { profiles, use, pass, recorded } = await openFocused(t, [
+        'https://a.test/',
+        'https://b.test/',
+    ])
+    const [a, b] = profiles
+    // Profile b was quit while it had focus, an hour ago. It is started again
+    // behind profile a, and the first it hears of is another focus loss.
+    const old = { url: 'https://old.test/', title: 'Old', audible: false }
+    await b.storage.setHeartbeatData(
+        { ...old, incognito: false, tabCount: 1 },
+        new Date(Date.now() - 3_600_000),
+    )
+    await use(a, 60)
+    b.focusChanged(-1)
+    await pass(50)
+    await use(null, 10)
+    assert.deepEqual(recorded(), [['https://a.test/', 110]])
+})
+
 test('quick changes between windows do not hold a profile back', async (t) => {
     const { profiles, use, pass, recorded } = await openFocused(t, [
         'https://a.test/',

@@ -150,16 +150,21 @@ export const watchCaptureExclusions = (cb: () => void | Promise<void>) =>
   watchKey('captureExclusions', cb)
 
 type HeartbeatData = IEvent['data']
-// Null for a page from before the last pause: the next heartbeat would otherwise
-// extend its event over a short pause, and record time the user asked not to
-// (#342). Checked here because a slow heartbeat can be stored after the pause.
-export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
+// Null for a page from before a pause that came before `at`, the time of the
+// sample asking: the sample would otherwise extend that page's event over a
+// short pause, and record time the user asked not to (#342). A sample taken
+// before the pause may still extend it. Checked here because a slow heartbeat
+// can be stored after the pause.
+export const getHeartbeatData = (
+  at: Date,
+): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
     .get(['heartbeatData', 'heartbeatAt', 'pausedAt'])
     .then(({ heartbeatData, heartbeatAt, pausedAt }) =>
       typeof pausedAt === 'number' &&
-      // Unless the clock was set back since, which would end all merging.
-      pausedAt <= Date.now() &&
+      // A pause after the sample, or in the future if the clock was set back
+      // since, does not separate them.
+      pausedAt <= at.getTime() &&
       !(Number(heartbeatAt) > pausedAt)
         ? null
         : (heartbeatData as HeartbeatData | null | undefined),

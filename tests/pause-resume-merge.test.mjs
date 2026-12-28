@@ -154,3 +154,23 @@ test('tracking goes on when the clock is set back after a pause', async () => {
     await w.alarm()
     assert.equal(w.recorded(0, 60), 60, JSON.stringify(w.events))
 })
+
+test('a sample queued before a pause still extends the page it followed', async () => {
+    const w = setup()
+    let queued
+    w.hooks.sending = async () => {
+        w.hooks.sending = undefined
+        // The server is slow: the minute's alarm is taken and queued, then the
+        // user pauses and resumes before the first send ends.
+        w.at(60)
+        queued = w.alarm()
+        w.at(65)
+        await w.setEnabled(false)
+        w.at(85)
+        await w.setEnabled(true)
+        w.at(90)
+    }
+    await w.alarm()
+    await queued
+    assert.equal(w.recorded(0, 60), 60, JSON.stringify(w.events))
+})

@@ -305,7 +305,7 @@ async function heartbeat(
     // switch; the window never extends it into the excluded interval. Passing
     // 0 here would make the merge fail and insert a duplicate zero-duration
     // event instead.
-    const previousData = await getHeartbeatData()
+    const previousData = await getHeartbeatData(now)
     // Persist the gap before network work: a failed close must not leave the
     // old page available to replay across later excluded samples. Even a
     // return to the same URL must start a fresh pulse.
@@ -378,7 +378,7 @@ async function heartbeat(
     data.tab_group = group.title
     data.tab_group_color = group.color
   }
-  const previousData = await getHeartbeatData()
+  const previousData = await getHeartbeatData(now)
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
   // What the server holds. If a setting changed it below, the next heartbeat

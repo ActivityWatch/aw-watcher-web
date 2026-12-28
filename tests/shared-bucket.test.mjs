@@ -493,6 +493,31 @@ test('a browser without windows keeps recording (Firefox for Android)', async (t
     const [a] = profiles
     a.stub.store.trackOnlyWhenFocused = true
     delete a.stub.default.windows
+    const timeouts = t.mock.method(globalThis, 'setTimeout')
     for (let i = 0; i < 3; i++) await minute()
     assert.equal(server.events[0].duration, 120)
+    // There is no other profile to wait for.
+    const delays = timeouts.mock.calls.map((call) => call.arguments[1])
+    assert.ok(!delays.includes(3000), `waited: ${delays}`)
+})
+
+test('a failed look at the focus setting leaves no unhandled rejection', async (t) => {
+    const { server, profiles, minute } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    a.stub.store.enabled = false
+    const { local } = a.stub.default.storage
+    const get = local.get
+    t.mock.method(local, 'get', async (keys) => {
+        if ([].concat(keys).includes('trackOnlyWhenFocused'))
+            throw new Error('storage failed')
+        return get(keys)
+    })
+    const unhandled = []
+    const onUnhandled = (reason) => unhandled.push(reason.message)
+    process.on('unhandledRejection', onUnhandled)
+    t.after(() => process.off('unhandledRejection', onUnhandled))
+    await minute()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(unhandled, [])
+    assert.deepEqual(server.events, [])
 })

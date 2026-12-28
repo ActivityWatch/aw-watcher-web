@@ -216,7 +216,8 @@ async function closePreviousEvent(
 // nothing: the heartbeat still carries the time at which the focus came.
 const FOCUS_GAIN_DELAY_MS = 3000
 async function letOtherProfileFinish(now: Date) {
-  if (!(await getTrackOnlyWhenFocused())) return
+  // Without windows (Firefox for Android) the setting does nothing.
+  if (!browser.windows || !(await getTrackOnlyWhenFocused())) return
   const delay = now.getTime() + FOCUS_GAIN_DELAY_MS - Date.now()
   if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
 }
@@ -395,6 +396,7 @@ function queueHeartbeat(
   // blocked until after tracking resumes. heartbeat() also checks before send.
   const enabledAtEventTime = getEnabled()
   enabledAtEventTime.catch(() => undefined)
+  ignoredAtEventTime.catch(() => undefined)
   const queuedHeartbeat = heartbeatQueue.then(async () => {
     if (!(await enabledAtEventTime)) return
     if (await ignoredAtEventTime) {

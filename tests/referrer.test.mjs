@@ -114,7 +114,8 @@ const MODULE_MAP = {
     './browserFork': './browserFork.mjs',
     './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
-    'punycode.js': pathToFileURL(require.resolve('punycode.js')).href,
+    'punycode.js': pathToFileURL(require.resolve('punycode.js/punycode.es6.js'))
+        .href,
 }
 
 function transpile(source, fileName) {

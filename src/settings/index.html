@@ -49,8 +49,9 @@
           id="hostname"
           name="hostname"
           pattern="[a-zA-Z0-9_.\-]*"
-          required
+          placeholder="Asked from ActivityWatch"
         />
+        <small>Leave blank to use the name ActivityWatch knows.</small>
       </div>
 
       <div>
@@ -131,7 +132,8 @@
           <input type="checkbox" id="stripUrlPath" name="stripUrlPath" />
           <small
             >Store only <code>scheme://host:port/</code> instead of the full
-            URL. Page titles are still stored.</small
+            URL. Page titles are still stored, but not a page's address in place
+            of a title.</small
           >
         </div>
       </details>
@@ -159,7 +161,9 @@
         <p id="exclusionWarning" class="warning" hidden></p>
         <label for="excludedUrlPrefixes"
           >URL prefixes, one per line (not patterns; also matches browser URL
-          normalization; path case matters):</label
+          normalization; path case matters). Without a path, a prefix covers
+          that one site and port; with a path, every address that starts with
+          it:</label
         >
         <textarea
           id="excludedUrlPrefixes"

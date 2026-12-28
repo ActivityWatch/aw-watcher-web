@@ -121,6 +121,13 @@ async function checkSharedBucket(
   }
 }
 
+// The server answered and said no. Asking again gets the same answer, and
+// until the failure is stored the popup still says Connected.
+function isRefusal(err: unknown) {
+  const status = (err as { response?: { status?: number } })?.response?.status
+  return status === 401 || status === 403
+}
+
 export async function sendHeartbeat(
   client: AWClient,
   bucketId: string,
@@ -140,10 +147,11 @@ export async function sendHeartbeat(
       }),
     {
       retries: 3,
-      onFailedAttempt: () =>
-        ensureBucket(client, bucketId, hostname)
-          .then(() => {})
-          .catch(() => {}),
+      shouldRetry: (err) => !isRefusal(err),
+      onFailedAttempt: async (err) => {
+        if (isRefusal(err)) return
+        await ensureBucket(client, bucketId, hostname).catch(() => {})
+      },
     },
   )
     .then(async (stored: IEvent | void) => {
@@ -167,7 +175,9 @@ export async function sendHeartbeat(
       if (syncStatus.success !== false) {
         emitNotification(
           'Unable to send event to server',
-          'Please ensure that ActivityWatch is running',
+          isRefusal(err)
+            ? 'ActivityWatch refused this extension. Click the ActivityWatch icon to see what to do.'
+            : 'Please ensure that ActivityWatch is running',
         )
       }
       // Before the success flag: the popup reads the status when the flag changes.

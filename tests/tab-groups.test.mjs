@@ -491,6 +491,121 @@ test('stripUrlPath records only scheme, host and port', async () => {
     ])
 })
 
+for (const [url, title, expected] of [
+    // As reported by Chromium 161 while loading, and for good without a <title>.
+    [
+        'https://open.example/a%20b/%C3%A5?q=priv%20x&e=%2F#frag',
+        'open.example/a b/å?q=priv x&e=%2F#frag',
+        'open.example',
+    ],
+    ['https://www.open.example/a', 'open.example/a', 'open.example'],
+    // Chromium cuts a longer one to 4096 characters, in the middle.
+    [
+        `https://open.example/a?state=${'x'.repeat(5000)}END`,
+        `open.example/a?state=${'x'.repeat(2026)}...${'x'.repeat(2043)}END`,
+        'open.example',
+    ],
+    [
+        'https://xn--bcher-kva.example/books?id=1',
+        'bücher.example/books?id=1',
+        'bücher.example',
+    ],
+    [
+        'https://user:pw@open.example:8443/a?q=1',
+        'open.example:8443/a?q=1',
+        'open.example:8443',
+    ],
+    [
+        'https://open.example/%E0%A4',
+        'https://open.example/%E0%A4',
+        'open.example',
+    ],
+    // Latin-1: %E9 is no valid UTF-8 and stays, the space beside it is decoded.
+    [
+        'https://open.example/s?q=caf%E9%20x',
+        'open.example/s?q=caf%E9 x',
+        'open.example',
+    ],
+    // The same beside valid UTF-8, and a title with half a surrogate pair.
+    [
+        'https://open.example/caf%E9%C3%A5',
+        'open.example/caf%E9å',
+        'open.example',
+    ],
+    ['https://open.example/a', 'Cut \ud83d', 'Cut \ud83d'],
+    // Firefox 159 decodes less.
+    [
+        'https://open.example/a%20b/%C3%A5?q=x%20y&e=%2F',
+        'open.example/a%20b/å?q=x%20y&e=%2F',
+        'open.example',
+    ],
+    ['https://example.xn--p1ai:8443/a', 'example.рф:8443/a', 'example.рф:8443'],
+    ['https://example.xn--p1ai:8443/a', 'Own title', 'Own title'],
+    ['https://open.example/doc?', 'open.example/doc?', 'open.example'],
+    ['https://open.example/doc?#', 'open.example/doc?#', 'open.example'],
+    // Chromium shows a local file by its name, Firefox by its address.
+    ['file:///home/me/my%20notes.txt', 'my notes.txt', 'file:'],
+    ['file:///home/me/notes.txt', 'file:///home/me/notes.txt', 'file:'],
+    ['data:text/plain,secret%20token', 'data:text/plain,secret token', 'data:'],
+    [
+        'blob:https://open.example/0f-1',
+        'blob:https://open.example/0f-1',
+        'blob:',
+    ],
+    ['about:blank', 'about:blank', 'about:'],
+    // The page's own titles stay.
+    ['https://www.open.example/docs', 'open.example', 'open.example'],
+    ['https://www.open.example/', 'open.example', 'open.example'],
+    ['https://open.example/a', 'About open.example/a', 'About open.example/a'],
+    ['https://open.example/a', 'other.example/a', 'other.example/a'],
+]) {
+    test(`stripUrlPath records ${title.slice(0, 60)} as ${expected}`, async () => {
+        useTab(makeTab({ url, title }))
+        // Remembered from before the setting was switched on
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.equal(sentData()[0].title, title)
+        client.sent.length = 0
+        storage.state.stripUrlPath = true
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected],
+        )
+        // Replaying the shortened event must not change it again
+        client.sent.length = 0
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected],
+        )
+        client.sent.length = 0
+        useTab(makeTab({ url: 'https://next.example/', title: 'Next' }))
+        await heartbeat.sendInitialHeartbeat(CLIENT)
+        assert.deepEqual(
+            sentData().map((data) => data.title),
+            [expected, 'Next'],
+        )
+    })
+}
+
+test('stripUrlPath shortens a remembered URL title', async () => {
+    useTab(
+        makeTab({
+            url: 'https://open.example/a?q=1',
+            title: 'open.example/a?q=1',
+        }),
+    )
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    client.sent.length = 0
+    storage.state.stripUrlPath = true
+    useTab(makeTab({ url: 'https://next.example/', title: 'Next' }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['open.example', 'Next'],
+    )
+})
+
 test('stripUrlPath still decodes punycode hosts', async () => {
     storage.state.stripUrlPath = true
     useTab(makeTab({ url: 'https://xn--bcher-kva.example/books?id=1' }))
@@ -852,3 +967,145 @@ test('a tab that changed while its title was read is not sent', async (t) => {
     await heartbeat.sendInitialHeartbeat(CLIENT)
     assert.deepEqual(sentData(), [])
 })
+
+test('a title update that sends nothing does not suppress the next title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T06:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 330 }))
+    const setTitle = async (title) => {
+        tab.title = title
+        await heartbeat.tabUpdatedListener(CLIENT)(tab.id, { title }, tab)
+        t.mock.timers.tick(1500)
+    }
+    const titles = () => sentData().map((data) => data.title)
+
+    // The page clears its title before it sets the new one.
+    await setTitle('')
+    assert.deepEqual(titles(), [])
+    await setTitle('Inbox (1)')
+    assert.deepEqual(titles(), ['Inbox (1)'])
+    // That one was sent, so its window holds.
+    await setTitle('Inbox (2)')
+    assert.deepEqual(titles(), ['Inbox (1)'])
+
+    // Tracking is paused while the title changes, then resumed.
+    t.mock.timers.tick(60_000)
+    storage.state.enabled = false
+    await setTitle('Inbox (3)')
+    storage.state.enabled = true
+    client.sent.length = 0
+    await setTitle('Inbox (4)')
+    assert.deepEqual(titles(), ['Inbox (1)', 'Inbox (4)'])
+})
+
+test('a title update that fails before sending does not suppress the next title', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T07:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 331, title: 'First' }))
+    const update = () =>
+        heartbeat.tabUpdatedListener(CLIENT)(tab.id, { title: tab.title }, tab)
+    Object.defineProperty(storage.state, 'profile', {
+        configurable: true,
+        get: () => {
+            throw new Error('storage failed')
+        },
+    })
+    try {
+        await assert.rejects(update(), /storage failed/)
+    } finally {
+        Object.defineProperty(storage.state, 'profile', {
+            configurable: true,
+            writable: true,
+            enumerable: true,
+            value: undefined,
+        })
+    }
+    t.mock.timers.tick(1500)
+    tab.title = 'Second'
+    await update()
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Second'],
+    )
+})
+
+test('a title set right after an empty one is sent, and the ones after it wait', async (t) => {
+    t.mock.timers.enable({
+        apis: ['Date'],
+        now: Date.parse('2026-12-14T08:00:00Z'),
+    })
+    const tab = useTab(makeTab({ id: 332 }))
+    // The browser reports these without waiting for the earlier ones to finish.
+    const updates = ['', 'Inbox (1)', 'Inbox (2)'].map((title) => {
+        tab.title = title
+        return heartbeat.tabUpdatedListener(CLIENT)(
+            tab.id,
+            { title },
+            { ...tab },
+        )
+    })
+    await Promise.all(updates)
+    assert.deepEqual(
+        sentData().map((data) => data.title),
+        ['Inbox (1)'],
+    )
+})
+
+for (const delay of [0, 6000]) {
+    test(`a queued old title cannot throttle a new activation after ${delay}ms`, async (t) => {
+        t.mock.timers.enable({
+            apis: ['Date'],
+            now: Date.parse('2026-12-14T09:00:00Z'),
+        })
+        const tab = useTab(makeTab({ id: 340 + delay, title: 'Old title' }))
+        const other = makeTab({ id: tab.id + 1, title: 'Other tab' })
+        browser.state.tabs.push(other)
+        const entered = deferred()
+        const release = deferred()
+        t.after(() => delete globalThis.originalTitle)
+        globalThis.originalTitle = async (id, url, title) => {
+            if (title === 'Blocking heartbeat') {
+                entered.resolve()
+                await release.promise
+            }
+            return title
+        }
+        const update = heartbeat.tabUpdatedListener(CLIENT)
+        const activate = heartbeat.tabActivatedListener(CLIENT)
+        const pending = [
+            update(
+                tab.id,
+                { audible: true },
+                { ...tab, title: 'Blocking heartbeat' },
+            ),
+        ]
+        await entered.promise
+        pending.push(update(tab.id, { title: tab.title }, { ...tab }))
+        t.mock.timers.tick(delay)
+        browser.state.activeTabId = other.id
+        pending.push(activate({ tabId: other.id, windowId: 1 }))
+        browser.state.activeTabId = tab.id
+        pending.push(activate({ tabId: tab.id, windowId: 1 }))
+        await new Promise((resolve) => setImmediate(resolve))
+        // Let the new activation settle. An activation in another window can
+        // prune its expired marker without changing this window's active tab.
+        t.mock.timers.tick(6000)
+        if (delay) {
+            pending.push(activate({ tabId: other.id, windowId: 2 }))
+        }
+        tab.title = 'Final title'
+        pending.push(update(tab.id, { title: tab.title }, { ...tab }))
+        release.resolve()
+        await Promise.all(pending)
+        assert.equal(sentData().at(-1).title, 'Final title')
+        // The new title still opens a window: subsequent churn is throttled.
+        const count = client.sent.length
+        tab.title = 'Final title (1)'
+        await update(tab.id, { title: tab.title }, tab)
+        assert.equal(client.sent.length, count)
+    })
+}

@@ -128,8 +128,13 @@ as rules that never match. Single-label intranet hosts such as `nas` and
 `my_host` are also accepted. URL prefixes match both the text entered and its
 browser-normalized URL form (scheme/host case, punycode, and percent-encoding).
 Path case is significant: `https://example.com/Private/` does not match
-`https://example.com/private/`. Blank lists preserve normal tracking. These rules
-apply before this extension logs or sends a matching tab's URL and title. The
+`https://example.com/private/`. A prefix without a path covers that one site:
+`https://private.example` matches all its pages but not
+`https://private.example.org/`, and `http://localhost:3000` does not match
+`http://localhost:30001/`. It is for one scheme and port; a hostname covers all
+of them. With a path, any address that starts with the text matches:
+`https://example.com/priv` also covers `https://example.com/private/`.
+Blank lists preserve normal tracking. These rules apply before this extension logs or sends a matching tab's URL and title. The
 same rules apply to the optional referrer: a page on an excluded host or prefix
 is never recorded as the referrer of the next page, even with "strip URL path"
 on.

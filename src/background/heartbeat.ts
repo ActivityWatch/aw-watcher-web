@@ -49,6 +49,56 @@ function decodeURL(url: string): string {
   }
 }
 
+// Browsers title a page that is still loading, or has no title, with its own
+// URL: without scheme, credentials and `www.`, and with some escapes decoded.
+// With "Strip URL path" on, that title would give the path away. Page titles
+// that only mention a URL are left alone.
+function stripUrlTitle(title: string, url: string): string {
+  let parsed: URL
+  let host: string
+  try {
+    parsed = new URL(url)
+    // Without the port, which punycode takes for a part of the last label.
+    host = punycode.toUnicode(parsed.hostname)
+  } catch {
+    return title
+  }
+  if (parsed.port) host += `:${parsed.port}`
+  // Compared as bytes: browsers differ in which escapes they decode, and a URL
+  // may hold bytes that are no valid UTF-8.
+  const plain = (text: string) => {
+    const bytes = text
+      .replace(/[\u0080-\u{10ffff}]/gu, (char) =>
+        String.fromCharCode(...new TextEncoder().encode(char)),
+      )
+      .replace(/%([0-9a-f]{2})/gi, (_, hex) =>
+        String.fromCharCode(parseInt(hex, 16)),
+      )
+    const rest = bytes.toLowerCase().startsWith(parsed.protocol)
+      ? bytes.slice(parsed.protocol.length).replace(/^\/\//, '')
+      : bytes
+    return rest.replace(/^www\./i, '').replace(/\/$/, '')
+  }
+  parsed.username = ''
+  parsed.password = ''
+  const { href } = parsed
+  // Nothing to give away. A remembered event comes by here again with its URL
+  // already stripped, and has to stay as the server holds it.
+  if (plain(href) === plain(parsed.host)) return title
+  const forms = [href, href.replace(parsed.host, () => host)]
+  // Chromium titles a local file with its name only.
+  if (parsed.protocol === 'file:') forms.push(href.split('/').at(-1) ?? '')
+  const shown = plain(title)
+  const isUrl = forms.some((form) =>
+    // Chromium cuts a longer URL to 4096 characters, in the middle.
+    title.length < 4096
+      ? plain(form) === shown
+      : plain(form).startsWith(shown.slice(0, 1000)),
+  )
+  // As the browser titles the front page of the same site.
+  return isUrl ? host.replace(/^www\./, '') || parsed.protocol : title
+}
+
 // Stored URLs use Unicode hosts for display. Also re-check the browser's
 // ASCII-host representation so newly added punycode prefixes stop replay.
 function isExcludedUrl(url: string, exclusions: CaptureExclusions): boolean {
@@ -75,7 +125,7 @@ function isExcludedEvent(
 // What both replay paths (the closing heartbeat before an excluded page and the
 // ordinary previous-data send) do with a remembered event: drop a referrer a rule
 // now covers, matched on the raw URL before "Strip URL path" can shorten it past
-// a URL-prefix rule, then shorten url and referrer if stripping is on. Mutates.
+// a URL-prefix rule, then shorten url, title and referrer if stripping is on. Mutates.
 function prepareRememberedEvent(
   data: IEvent['data'],
   exclusions: CaptureExclusions,
@@ -88,6 +138,7 @@ function prepareRememberedEvent(
     delete data.referrer
   }
   if (!stripUrlPath) return
+  data.title = stripUrlTitle(data.title as string, data.url as string)
   data.url = decodeURL(sanitizeUrl(data.url as string))
   if (data.referrer) {
     data.referrer = decodeURL(sanitizeUrl(data.referrer as string))
@@ -117,26 +168,27 @@ type HeartbeatTab = Pick<
   'id' | 'url' | 'title' | 'audible' | 'incognito'
 > & { groupId?: number }
 
+// Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
   client: AWClient,
   tab: HeartbeatTab | undefined,
   tabCount: number,
   now: Date,
-) {
+): Promise<boolean> {
   const enabled = await getEnabled()
   if (!enabled) {
     console.warn('Ignoring heartbeat because client has not been enabled')
-    return
+    return false
   }
 
   if (!tab) {
     console.warn('Ignoring heartbeat because no active tab was found')
-    return
+    return false
   }
 
   if (!tab.url) {
     console.warn('Ignoring heartbeat because tab is missing URL')
-    return
+    return false
   }
 
   const exclusions = await getCaptureExclusions()
@@ -175,12 +227,12 @@ async function heartbeat(
         config.heartbeat.intervalInSeconds + 20,
       )
     }
-    return
+    return false
   }
 
   if (!tab.title) {
     console.warn('Ignoring heartbeat because tab is missing title')
-    return
+    return false
   }
 
   // Extract only the fields we need so we don't retain references to the
@@ -194,12 +246,12 @@ async function heartbeat(
   if (title === undefined) {
     // The page changed while its title was read; its next update is sent.
     console.debug('Ignoring heartbeat because the tab changed while read')
-    return
+    return false
   }
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
     url: decodeURL(stripUrlPath ? sanitizeUrl(url) : url),
-    title,
+    title: stripUrlPath ? stripUrlTitle(title, url) : title,
     audible: audible ?? false,
     incognito,
     tabCount: tabCount,
@@ -259,6 +311,7 @@ async function heartbeat(
     deepEqual(storedData, data),
   )
   await setHeartbeatData(data)
+  return true
 }
 
 // Chrome can report URL and title changes before a preceding asynchronous
@@ -365,45 +418,63 @@ const lastTitleOnlyUpdate = new Map<number, TitleThrottleEntry>()
 // A ticking title costs a few more events per page load, not per hour.
 const TITLE_SETTLE_MS = 5000
 
-const titleContextStart = new Map<number, number>()
+type TitleContext = { start: number }
+const titleContextStart = new Map<number, TitleContext>()
+
+function getTitleContext(tabId: number): TitleContext {
+  let context = titleContextStart.get(tabId)
+  if (!context) {
+    // A title without a navigation/activation is already settled, but still
+    // needs an identity so a queued update cannot outlive a context reset.
+    context = { start: -Infinity }
+    titleContextStart.set(tabId, context)
+  }
+  return context
+}
 
 function startTitleContext(tabId: number, now: Date) {
   lastTitleOnlyUpdate.delete(tabId)
   // Drop expired entries so closed tabs do not accumulate.
-  for (const [id, start] of titleContextStart) {
-    if (now.getTime() - start >= TITLE_SETTLE_MS) titleContextStart.delete(id)
+  for (const [id, context] of titleContextStart) {
+    if (now.getTime() - context.start >= TITLE_SETTLE_MS)
+      titleContextStart.delete(id)
   }
-  titleContextStart.set(tabId, now.getTime())
+  titleContextStart.set(tabId, { start: now.getTime() })
 }
 
 function isTitleSettling(tabId: number, now: Date): boolean {
   const start = titleContextStart.get(tabId)
-  return start !== undefined && now.getTime() - start < TITLE_SETTLE_MS
+  return start !== undefined && now.getTime() - start.start < TITLE_SETTLE_MS
 }
 
-// Returns the window entry it opened, or undefined when the update is throttled.
-function throttleTitleOnlyUpdate(
+function isTitleThrottled(
   tabId: number,
   url: string | undefined,
   now: Date,
-): TitleThrottleEntry | undefined {
-  const windowMs = config.heartbeat.intervalInSeconds * 1000
+): boolean {
   const last = lastTitleOnlyUpdate.get(tabId)
-  if (
-    last &&
+  return (
+    last !== undefined &&
     last.url === url &&
-    now.getTime() - last.at < windowMs &&
-    !isTitleSettling(tabId, now)
-  ) {
-    return undefined
-  }
+    now.getTime() - last.at < config.heartbeat.intervalInSeconds * 1000
+  )
+}
+
+function openTitleWindow(
+  tabId: number,
+  url: string | undefined,
+  now: Date,
+  context: TitleContext,
+) {
+  // A reset or cleanup invalidates pending writes, even when two activations
+  // share a timestamp or the newer context has already expired.
+  if (titleContextStart.get(tabId) !== context) return
   // Drop expired entries so closed tabs do not accumulate.
+  const windowMs = config.heartbeat.intervalInSeconds * 1000
   for (const [id, entry] of lastTitleOnlyUpdate) {
     if (now.getTime() - entry.at >= windowMs) lastTitleOnlyUpdate.delete(id)
   }
-  const entry = { url, at: now.getTime() }
-  lastTitleOnlyUpdate.set(tabId, entry)
-  return entry
+  lastTitleOnlyUpdate.set(tabId, { url, at: now.getTime() })
 }
 
 export const tabUpdatedListener =
@@ -429,20 +500,18 @@ export const tabUpdatedListener =
       changeInfo.url === undefined &&
       changeInfo.groupId === undefined &&
       changeInfo.audible === undefined
-    // The window only starts once a heartbeat is actually sent. A title-only
-    // update dropped for a background tab must not suppress the first change
-    // after the tab becomes active.
-    const throttleEntry = titleOnly
-      ? throttleTitleOnlyUpdate(tabId, tab.url, now)
-      : undefined
-    if (titleOnly && throttleEntry === undefined) return
+    const tabSnapshot = snapshotTab(tab)
+    const throttled = () => isTitleThrottled(tabId, tabSnapshot.url, now)
+    const limited = titleOnly && !isTitleSettling(tabId, now)
+    if (limited && throttled()) return
     // Navigation (including away and back to the same URL) and group changes
     // start a new context whose first title update must not inherit the old window.
     if (changeInfo.url !== undefined || changeInfo.groupId !== undefined) {
       startTitleContext(tabId, now)
     }
 
-    const tabSnapshot = snapshotTab(tab)
+    const titleContext = getTitleContext(tabId)
+
     // Resolve foreground eligibility and tab count at event time, even if a
     // send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
@@ -451,15 +520,15 @@ export const tabUpdatedListener =
     activeTabId.catch(() => undefined)
     tabCount.catch(() => undefined)
     await queueHeartbeat(async () => {
-      if ((await activeTabId) !== tabId) {
-        // Nothing was sent, so release the window this update opened.
-        if (throttleEntry && lastTitleOnlyUpdate.get(tabId) === throttleEntry) {
-          lastTitleOnlyUpdate.delete(tabId)
-        }
-        return
-      }
+      if ((await activeTabId) !== tabId) return
+      // An update queued before this one may have been sent in the meantime.
+      if (limited && throttled()) return
 
       console.debug('Sending heartbeat for tab update')
-      await heartbeat(client, tabSnapshot, await tabCount, now)
+      const sent = await heartbeat(client, tabSnapshot, await tabCount, now)
+      // Only a title that was sent holds back the next ones. An update without
+      // a title, or while paused, must not suppress the real title (#306).
+      if (titleOnly && sent)
+        openTitleWindow(tabId, tabSnapshot.url, now, titleContext)
     })
   }

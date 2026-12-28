@@ -122,6 +122,20 @@ function setup(initialState) {
     return { state, browser, storage, helpers, navigator }
 }
 
+// linkedom does not check fields. This is the browser's rule for the two
+// constraints used here: disabled fields are skipped, hidden ones are not.
+function fieldsRefusingSubmit(form) {
+    return [...form.querySelectorAll('input')]
+        .filter((input) => {
+            if (input.disabled) return false
+            const value = input.value ?? ''
+            if (value === '') return input.required
+            const pattern = input.getAttribute('pattern')
+            return pattern && !new RegExp(`^(?:${pattern})$`, 'v').test(value)
+        })
+        .map((input) => input.id)
+}
+
 async function openAndSaveSettings(
     { browser, storage, helpers, navigator },
     edit,
@@ -154,10 +168,12 @@ async function openAndSaveSettings(
     const selectShown = document.querySelector('#browser').value
     edit(document)
     const form = document.querySelector('form')
+    const refusedBy = fieldsRefusingSubmit(form)
+    if (refusedBy.length > 0) return { selectShown, refusedBy }
     const ev = new window.Event('submit')
     form.dispatchEvent(ev)
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
-    return { selectShown }
+    return { selectShown, refusedBy }
 }
 
 test('control: Firefox without visiting settings -> background picks "firefox"', async () => {
@@ -187,4 +203,76 @@ test('Firefox: settings saved before the first heartbeat must not pin browserNam
         'firefox',
         `Firefox events would go to aw-watcher-web-${bucketBrowser}_laptop`,
     )
+})
+
+function pickBrowser(doc, name) {
+    const select = doc.querySelector('#browser')
+    select.value = name
+    select.dispatchEvent(new doc.defaultView.Event('change'))
+}
+
+test('a custom browser name left behind in the hidden field does not block Save (#348)', async () => {
+    const env = setup({ hostname: 'laptop', browserName: 'firefox' })
+    const { refusedBy } = await openAndSaveSettings(env, (doc) => {
+        pickBrowser(doc, 'other')
+        doc.querySelector('#customBrowser').value = 'my browser'
+        pickBrowser(doc, 'chrome')
+    })
+    assert.deepEqual(refusedBy, [])
+    assert.equal(env.state.browserName, 'chrome')
+})
+
+test('a custom browser name may be typed with capitals and is stored in lower case (#348)', async () => {
+    const env = setup({ hostname: 'laptop', browserName: 'firefox' })
+    const { refusedBy } = await openAndSaveSettings(env, (doc) => {
+        pickBrowser(doc, 'other')
+        doc.querySelector('#customBrowser').value = 'Helium'
+    })
+    assert.deepEqual(refusedBy, [])
+    assert.equal(env.state.browserName, 'helium')
+})
+
+test('"Other..." still needs a valid name, also when a stored one is shown', async () => {
+    for (const name of ['', 'my browser']) {
+        const env = setup({ hostname: 'laptop', browserName: 'helium' })
+        const { selectShown, refusedBy } = await openAndSaveSettings(
+            env,
+            (doc) => (doc.querySelector('#customBrowser').value = name),
+        )
+        assert.equal(selectShown, 'other')
+        assert.deepEqual(refusedBy, ['customBrowser'])
+    }
+})
+
+for (const hostname of ['ПК-Иван', "Erik's PC", 'büro (2)', 'desktop.lan']) {
+    test(`settings can be saved with the detected hostname ${hostname} (#347)`, async () => {
+        const env = setup({ hostname, browserName: 'firefox' })
+        const { refusedBy } = await openAndSaveSettings(env, (doc) => {
+            doc.querySelector('#profileName').value = 'Work'
+        })
+        assert.deepEqual(refusedBy, [])
+        assert.equal(env.state.profileName, 'Work')
+        assert.equal(env.state.hostname, hostname)
+    })
+}
+
+// The bucket id, which ends in the hostname, goes into request paths as it is.
+test('a hostname that would break the request path is refused', async () => {
+    for (const hostname of ['a/b', 'a\\b', 'a?b', 'a#b', 'a%b']) {
+        const env = setup({ hostname: 'laptop', browserName: 'firefox' })
+        const { refusedBy } = await openAndSaveSettings(
+            env,
+            (doc) => (doc.querySelector('#hostname').value = hostname),
+        )
+        assert.deepEqual(refusedBy, ['hostname'], hostname)
+    }
+})
+
+test('a hostname of only spaces counts as blank', async () => {
+    const env = setup({ hostname: 'laptop', browserName: 'firefox' })
+    await openAndSaveSettings(
+        env,
+        (doc) => (doc.querySelector('#hostname').value = '  '),
+    )
+    assert.equal('hostname' in env.state, false)
 })

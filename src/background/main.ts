@@ -4,6 +4,7 @@ import {
   heartbeatAlarmListener,
   sendInitialHeartbeat,
   tabActivatedListener,
+  tabRemovedListener,
   tabUpdatedListener,
 } from './heartbeat'
 import {
@@ -112,6 +113,7 @@ browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
+browser.tabs.onRemoved.addListener(tabRemovedListener)
 
 console.debug('Setting up URL in window title')
 setupUrlInTitle()

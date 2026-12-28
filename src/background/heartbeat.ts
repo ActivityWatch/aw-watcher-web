@@ -23,6 +23,7 @@ import deepEqual from 'deep-equal'
 import { CaptureExclusions, isCaptureExcluded } from '../capture-exclusions'
 import * as punycode from 'punycode.js'
 import { originalTitle } from './urlInTitle'
+import { titleSuffix, titleToken } from '../urlInTitle'
 
 function decodeURL(url: string): string {
   try {
@@ -49,6 +50,17 @@ function decodeURL(url: string): string {
   }
 }
 
+// The host as titles show it. Without the port in the punycode call, which
+// takes it for a part of the last label.
+function displayHost(parsed: URL): string {
+  const host = punycode.toUnicode(parsed.hostname)
+  return parsed.port ? `${host}:${parsed.port}` : host
+}
+
+// As the browser titles the front page of the same site.
+const siteTitle = (parsed: URL) =>
+  displayHost(parsed).replace(/^www\./, '') || parsed.protocol
+
 // Browsers title a page that is still loading, or has no title, with its own
 // URL: without scheme, credentials and `www.`, and with some escapes decoded.
 // With "Strip URL path" on, that title would give the path away. Page titles
@@ -58,12 +70,10 @@ function stripUrlTitle(title: string, url: string): string {
   let host: string
   try {
     parsed = new URL(url)
-    // Without the port, which punycode takes for a part of the last label.
-    host = punycode.toUnicode(parsed.hostname)
+    host = displayHost(parsed)
   } catch {
     return title
   }
-  if (parsed.port) host += `:${parsed.port}`
   // Compared as bytes: browsers differ in which escapes they decode, and a URL
   // may hold bytes that are no valid UTF-8.
   const plain = (text: string) => {
@@ -95,8 +105,59 @@ function stripUrlTitle(title: string, url: string): string {
       ? plain(form) === shown
       : plain(form).startsWith(shown.slice(0, 1000)),
   )
-  // As the browser titles the front page of the same site.
-  return isUrl ? host.replace(/^www\./, '') || parsed.protocol : title
+  return isUrl ? siteTitle(parsed) : title
+}
+
+// When a page changes its address itself (history.pushState), the browser
+// reports the new URL while the tab still has the old page's title. Remember
+// for each tab at which URL its current title appeared, so that the title of an
+// excluded page is not recorded for the page that follows it (#345).
+type TabTitle = {
+  reported: string
+  title: string
+  titleUrl: string
+  url: string
+}
+const tabTitles = new Map<number, TabTitle>()
+
+// "Show URL in window title" rewrites a title after such a move. That is still
+// the old page's title, so compare titles without the text we add.
+function withoutUrlSuffix(title: string, urls: string[]): string {
+  for (const url of urls) {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      continue
+    }
+    for (const domainOnly of [false, true]) {
+      const suffix = titleSuffix(titleToken(parsed, domainOnly))
+      if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
+    }
+  }
+  return title
+}
+
+// Returns the URL at which the tab's current title appeared. Has to see every
+// title change, also in background tabs and on excluded pages.
+function trackTitle(tab: browser.Tabs.Tab): string | undefined {
+  const { id, url } = tab
+  if (id === undefined || !url) return url
+  const reported = tab.title ?? ''
+  const last = tabTitles.get(id)
+  // Several updates can report the old title, with the old URL in it, before
+  // the text we add follows the move.
+  const title =
+    last?.reported === reported
+      ? last.title
+      : withoutUrlSuffix(reported, last ? [url, last.url] : [url])
+  const titleUrl = last?.title === title ? last.titleUrl : url
+  tabTitles.set(id, { reported, title, titleUrl, url })
+  return titleUrl
+}
+
+export const tabRemovedListener = (tabId: number) => {
+  tabTitles.delete(tabId)
 }
 
 // Stored URLs use Unicode hosts for display. Also re-check the browser's
@@ -166,7 +227,11 @@ type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 type HeartbeatTab = Pick<
   browser.Tabs.Tab,
   'id' | 'url' | 'title' | 'audible' | 'incognito'
-> & { groupId?: number }
+> & {
+  groupId?: number
+  // Where the title appeared: another URL if the page kept it while moving.
+  titleUrl?: string
+}
 
 // Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
@@ -242,11 +307,16 @@ async function heartbeat(
   const { id, url, audible, incognito, groupId } = tab
   // With "Show URL in window title" on, the tab title carries the URL that
   // this extension added; record the page's own title.
-  const title = await originalTitle(id, url, tab.title)
+  let title = await originalTitle(id, url, tab.title)
   if (title === undefined) {
     // The page changed while its title was read; its next update is sent.
     console.debug('Ignoring heartbeat because the tab changed while read')
     return false
+  }
+  if (tab.titleUrl && isExcludedUrl(tab.titleUrl, exclusions)) {
+    // Record the visit, but under the site's name until the page has a title
+    // of its own.
+    title = siteTitle(new URL(url))
   }
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
@@ -327,6 +397,7 @@ function snapshotTab(tab: TabWithGroup): HeartbeatTab {
     audible: tab.audible,
     incognito: tab.incognito,
     groupId: tab.groupId,
+    titleUrl: trackTitle(tab),
   }
 }
 
@@ -368,7 +439,12 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
     const activeWindowTab = await getActiveWindowTab()
     const tabs = await getTabs()
     console.debug('Sending initial heartbeat')
-    await heartbeat(client, activeWindowTab, tabs.length, now)
+    await heartbeat(
+      client,
+      activeWindowTab && snapshotTab(activeWindowTab),
+      tabs.length,
+      now,
+    )
   })
 }
 
@@ -484,6 +560,7 @@ export const tabUpdatedListener =
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType & { groupId?: number },
     tab: browser.Tabs.Tab,
   ) => {
+    const tabSnapshot = snapshotTab(tab)
     if (
       changeInfo.url === undefined &&
       changeInfo.title === undefined &&
@@ -500,7 +577,6 @@ export const tabUpdatedListener =
       changeInfo.url === undefined &&
       changeInfo.groupId === undefined &&
       changeInfo.audible === undefined
-    const tabSnapshot = snapshotTab(tab)
     const throttled = () => isTitleThrottled(tabId, tabSnapshot.url, now)
     const limited = titleOnly && !isTitleSettling(tabId, now)
     if (limited && throttled()) return

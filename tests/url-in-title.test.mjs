@@ -354,6 +354,7 @@ async function firefox({
                 { active: true, url: 'https://example.com/', incognito: false },
             ],
             onActivated: event(),
+            onRemoved: event(),
             onUpdated: event(),
         },
     }

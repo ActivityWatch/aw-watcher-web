@@ -100,6 +100,7 @@ function startBackground({
                 consentPages.push(tab)
             },
             onActivated: event('activated'),
+            onRemoved: event('removed'),
             onUpdated: event('updated'),
         },
         alarms: { create() {}, onAlarm: event('alarm') },

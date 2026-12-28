@@ -78,7 +78,14 @@ function start(): Controller | undefined {
     // Exact first: the last title can be the start of an earlier one.
     const suffix = remembered.get(title)
     if (suffix !== undefined) return title.slice(0, -suffix.length)
-    if (!written || !title.includes(written.title)) return title
+    const at = written ? title.indexOf(written.title) : -1
+    // Text right after our URL means a longer address, not our last title.
+    if (
+      !written ||
+      at === -1 ||
+      /^\S/.test(title.slice(at + written.title.length))
+    )
+      return title
     const own = written.title.slice(0, -written.suffix.length)
     return title.replace(written.title, () => own)
   }

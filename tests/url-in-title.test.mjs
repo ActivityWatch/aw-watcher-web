@@ -176,6 +176,12 @@ test('a restored title loses the whole URL it was saved with', async () => {
     page.document.title = saved
     await page.urlChanged()
     assert.equal(page.document.title, 'Chat - https://example.com/a')
+    // With a prefix it is not one of our titles, but it must stay whole.
+    page.document.title = `(1) ${saved}`
+    await page.urlChanged()
+    assert.equal(page.document.title, `(1) ${saved} - https://example.com/a`)
+    page.document.title = saved
+    await page.urlChanged()
     // Captured before the content script rewrote it: dropped, not cut short.
     assert.equal(await page.original(saved, 'https://example.com/a'), undefined)
     assert.equal(

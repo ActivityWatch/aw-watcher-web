@@ -135,13 +135,30 @@ test('a page that restores a saved title gets the URL once', async () => {
     }
     assert.equal(page.document.title, decorated)
     assert.equal(await page.original(), 'Chat')
+})
 
+test('page text that contains an older written title is kept', async () => {
+    const page = chromiumPage({ title: 'a' })
+    await page.inject()
     page.document.title = 'New message'
     await page.urlChanged()
-    page.document.title = `(1) ${decorated}`
+    page.document.title = 'Data - example.com/ report'
     await page.urlChanged()
-    assert.equal(page.document.title, `(1) ${decorated}`)
-    assert.equal(await page.original(), '(1) Chat')
+    assert.equal(await page.original(), 'Data - example.com/ report')
+})
+
+test('cleanup takes the URL off once', async () => {
+    const page = chromiumPage({ title: 'Report - example.com/' })
+    await page.inject()
+    const saved = page.document.title
+    page.document.title = 'Report'
+    await page.urlChanged()
+    page.document.title = saved
+    await page.urlChanged()
+    await page.setExclusions({ hostnames: ['example.com'], urlPrefixes: [] })
+    // The observer runs again after our own write.
+    await page.urlChanged()
+    assert.equal(page.document.title, 'Report - example.com/')
 })
 
 test('a restored title loses the whole URL it was saved with', async () => {
@@ -159,6 +176,8 @@ test('a restored title loses the whole URL it was saved with', async () => {
     page.document.title = saved
     await page.urlChanged()
     assert.equal(page.document.title, 'Chat - https://example.com/a')
+    // Captured before the content script rewrote it: dropped, not cut short.
+    assert.equal(await page.original(saved, 'https://example.com/a'), undefined)
     assert.equal(
         await page.original(page.document.title, 'https://example.com/a'),
         'Chat',

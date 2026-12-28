@@ -68,19 +68,19 @@ function start(): Controller | undefined {
   // The page's own title. If the page built its current title from one we
   // wrote (e.g. prefixing an unread count, or appending to it), put its own
   // title back in place of ours. Pages also save a title and restore it later
-  // (blinking "New message" titles), so earlier ones count too. Anything else
-  // is page-authored, including text that happens to look like our suffix.
+  // (blinking "New message" titles), so an exact earlier one counts too.
+  // Anything else is page-authored, including text that happens to look like
+  // our suffix.
   const pageTitle = () => {
     const title = document.title
     const written = lastWritten()
     if (written) remember(written)
-    // The longest match, since one written title can be the start of another.
-    let match = ''
-    for (const wrote of remembered.keys())
-      if (wrote.length > match.length && title.includes(wrote)) match = wrote
-    if (!match) return title
-    const own = match.slice(0, -remembered.get(match)!.length)
-    return title.replace(match, () => own)
+    // Exact first: the last title can be the start of an earlier one.
+    const suffix = remembered.get(title)
+    if (suffix !== undefined) return title.slice(0, -suffix.length)
+    if (!written || !title.includes(written.title)) return title
+    const own = written.title.slice(0, -written.suffix.length)
+    return title.replace(written.title, () => own)
   }
 
   let observedHead: HTMLHeadElement | null = null
@@ -103,6 +103,9 @@ function start(): Controller | undefined {
     const own = pageTitle()
     if (own !== document.title) document.title = own
     root.removeAttribute(WRITTEN_TITLE_ATTR)
+    // The title is the page's own again. Our write above triggers the observer
+    // once more, which must not take text off it a second time.
+    remembered.clear()
   }
 
   const apply = () => {

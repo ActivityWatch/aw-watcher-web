@@ -13,6 +13,10 @@ function setup({ prefixes = ['http://site.test/private/'], strip } = {}) {
     const sent = []
     let stored = null
     let current
+    let now = 0
+    class Clock extends Date {
+        static now = () => now
+    }
     const heartbeat = loadModule(
         'src/background/heartbeat.ts',
         {
@@ -51,11 +55,14 @@ function setup({ prefixes = ['http://site.test/private/'], strip } = {}) {
                     title.replace(/ - (http:\/\/)?site\.test\/.*$/, ''),
             },
         },
-        { TextEncoder },
+        { TextEncoder, Date: Clock },
     )
     const client = {}
     return {
         sent,
+        wait: (ms) => void (now += ms),
+        lookUp: (tab) =>
+            void (current = { id: 1, active: true, incognito: false, ...tab }),
         async update(change, { id = 1, active = true, ...tab }) {
             const updated = { id, active, incognito: false, ...tab }
             if (active) current = updated
@@ -107,9 +114,38 @@ test('the title is recognised after it changed on the excluded page', async () =
 test('an app with one title for all pages keeps it after an excluded page', async () => {
     const h = setup()
     await h.update(...at(PUBLIC, 'My app'))
+    h.wait(1000)
     await h.update(...at(PRIVATE, 'My app'))
     await h.update(...at(PUBLIC, 'My app'))
     assert.deepEqual(titles(h.sent), ['My app'])
+})
+
+test('a title set just before the move to an excluded page belongs to that page', async () => {
+    const h = setup()
+    await h.update(...at(PUBLIC, 'Public'))
+    h.wait(5000)
+    // The address has not changed yet, so this one can't be told apart.
+    await h.update(...titled(PUBLIC, 'SECRET plan'))
+    h.sent.length = 0
+    h.wait(5)
+    await h.update(...at(PRIVATE, 'SECRET plan'))
+    h.wait(5000)
+    h.sent.length = 0
+    await h.update(...at('http://site.test/other', 'SECRET plan'))
+    assert.deepEqual(h.sent, [['http://site.test/other', 'site.test']])
+})
+
+test('a slow tab lookup does not replace a newer title', async () => {
+    const h = setup()
+    await h.update(...at(PUBLIC, 'Old'))
+    // The alarm reads the tab, but its answer arrives after the page moved.
+    h.lookUp({ url: PUBLIC, title: 'Old' })
+    const alarm = h.alarm()
+    const moved = h.update(...at(PRIVATE, 'SECRET plan'))
+    await Promise.all([alarm, moved])
+    await h.update(...at('http://site.test/other', 'SECRET plan'))
+    assert.deepEqual(h.sent.at(-1), ['http://site.test/other', 'site.test'])
+    assert.ok(!titles(h.sent).includes('SECRET plan'))
 })
 
 test('a page load reports its own title with the new address', async () => {

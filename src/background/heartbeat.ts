@@ -115,10 +115,16 @@ function stripUrlTitle(title: string, url: string): string {
 type TabTitle = {
   reported: string
   title: string
-  titleUrl: string
+  since: number
+  // More than one if the page moved right after the title appeared.
+  titleUrls: string[]
   url: string
 }
 const tabTitles = new Map<number, TabTitle>()
+
+// Some pages set the next page's title just before they change the address. A
+// title this new may belong to either page.
+const TITLE_BEFORE_MOVE_MS = 1000
 
 // "Show URL in window title" rewrites a title after such a move. That is still
 // the old page's title, so compare titles without the text we add.
@@ -138,11 +144,13 @@ function withoutUrlSuffix(title: string, urls: string[]): string {
   return title
 }
 
-// Returns the URL at which the tab's current title appeared. Has to see every
-// title change, also in background tabs and on excluded pages.
-function trackTitle(tab: browser.Tabs.Tab): string | undefined {
+// Returns the URLs that the tab's current title may belong to. Has to see every
+// title change, also in background tabs and on excluded pages. A tab that was
+// looked up can be older than the last update, so it never replaces one.
+function trackTitle(tab: browser.Tabs.Tab, isUpdate: boolean): string[] {
   const { id, url } = tab
-  if (id === undefined || !url) return url
+  if (id === undefined || !url) return []
+  const now = Date.now()
   const reported = tab.title ?? ''
   const last = tabTitles.get(id)
   // Several updates can report the old title, with the old URL in it, before
@@ -151,9 +159,16 @@ function trackTitle(tab: browser.Tabs.Tab): string | undefined {
     last?.reported === reported
       ? last.title
       : withoutUrlSuffix(reported, last ? [url, last.url] : [url])
-  const titleUrl = last?.title === title ? last.titleUrl : url
-  tabTitles.set(id, { reported, title, titleUrl, url })
-  return titleUrl
+  let since = now
+  let titleUrls = [url]
+  if (last?.title === title) {
+    ;({ since, titleUrls } = last)
+    if (url !== last.url && now - since < TITLE_BEFORE_MOVE_MS)
+      titleUrls = [...titleUrls, url]
+  }
+  if (isUpdate || !last)
+    tabTitles.set(id, { reported, title, since, titleUrls, url })
+  return titleUrls
 }
 
 export const tabRemovedListener = (tabId: number) => {
@@ -230,7 +245,7 @@ type HeartbeatTab = Pick<
 > & {
   groupId?: number
   // Where the title appeared: another URL if the page kept it while moving.
-  titleUrl?: string
+  titleUrls: string[]
 }
 
 // Returns whether the tab's data was handed to sendHeartbeat.
@@ -313,7 +328,7 @@ async function heartbeat(
     console.debug('Ignoring heartbeat because the tab changed while read')
     return false
   }
-  if (tab.titleUrl && isExcludedUrl(tab.titleUrl, exclusions)) {
+  if (tab.titleUrls.some((from) => isExcludedUrl(from, exclusions))) {
     // Record the visit, but under the site's name until the page has a title
     // of its own.
     title = siteTitle(new URL(url))
@@ -390,7 +405,7 @@ async function heartbeat(
 // transaction so each update observes the preceding update.
 let heartbeatQueue: Promise<void> = Promise.resolve()
 
-function snapshotTab(tab: TabWithGroup): HeartbeatTab {
+function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
   return {
     id: tab.id,
     url: tab.url,
@@ -398,7 +413,7 @@ function snapshotTab(tab: TabWithGroup): HeartbeatTab {
     audible: tab.audible,
     incognito: tab.incognito,
     groupId: tab.groupId,
-    titleUrl: trackTitle(tab),
+    titleUrls: trackTitle(tab, isUpdate),
   }
 }
 
@@ -561,7 +576,7 @@ export const tabUpdatedListener =
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType & { groupId?: number },
     tab: browser.Tabs.Tab,
   ) => {
-    const tabSnapshot = snapshotTab(tab)
+    const tabSnapshot = snapshotTab(tab, true)
     if (
       changeInfo.url === undefined &&
       changeInfo.title === undefined &&

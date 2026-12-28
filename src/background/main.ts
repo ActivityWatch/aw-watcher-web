@@ -113,8 +113,9 @@ browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   await Promise.all([clientReady, consentReady])
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
 })
-browser.windows.onFocusChanged.addListener(async (windowId) => {
-  await clientReady
+// Firefox for Android has no windows API.
+browser.windows?.onFocusChanged.addListener(async (windowId) => {
+  await Promise.all([clientReady, consentReady])
   return windowFocusChangedListener(client)(windowId)
 })
 

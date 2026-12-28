@@ -1,5 +1,6 @@
 import browser from 'webextension-polyfill'
 import {
+  getActiveTab,
   getActiveWindowTab,
   getTab,
   getTabGroup,
@@ -160,13 +161,16 @@ function formatHeartbeatLogData(data: IEvent['data']) {
     .join(', ')
 }
 
-async function isBrowserFocused(): Promise<boolean> {
+// Whether "Only track when browser is focused" leaves this moment out.
+async function isIgnoredForFocus(): Promise<boolean> {
+  // Firefox for Android has no windows API, and no focus to ask for.
+  if (!browser.windows || !(await getTrackOnlyWhenFocused())) return false
   try {
     const window = await browser.windows.getLastFocused()
-    return window.focused
+    return !window.focused
   } catch {
     // No browser windows (e.g. all closed on macOS)
-    return false
+    return true
   }
 }
 
@@ -179,28 +183,52 @@ type HeartbeatTab = Pick<
   'id' | 'url' | 'title' | 'audible' | 'incognito'
 > & { groupId?: number }
 
+// Extend the last sent event up to `end` and forget it, so that the next
+// heartbeat starts a new event instead of filling the gap in between.
+async function closePreviousEvent(
+  client: AWClient,
+  end: Date,
+  exclusions: CaptureExclusions,
+) {
+  const previousData = await getHeartbeatData()
+  // Persist the gap before network work: a failed close must not leave the
+  // old page available to replay across later excluded samples. Even a
+  // return to the same URL must start a fresh pulse.
+  await setHeartbeatData(null)
+  if (!previousData || isExcludedEvent(previousData, exclusions)) return
+  prepareRememberedEvent(previousData, exclusions, await getStripUrlPath())
+  console.debug(
+    `Sending closing heartbeat: ${formatHeartbeatLogData(previousData)}`,
+  )
+  await sendHeartbeat(
+    client,
+    await getBucketId(),
+    end,
+    previousData,
+    config.heartbeat.intervalInSeconds + 20,
+  )
+}
+
+// Another profile of this browser can write to the same bucket. When the user
+// changes to this one, the other one ends its event at that moment, and the
+// server can only extend a bucket's latest event: let that heartbeat go first.
+const FOCUS_GAIN_DELAY_MS = 500
+async function letOtherProfileFinish(now: Date) {
+  if (!(await getTrackOnlyWhenFocused())) return
+  const delay = now.getTime() + FOCUS_GAIN_DELAY_MS - Date.now()
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+}
+
 // Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
   client: AWClient,
   tab: HeartbeatTab | undefined,
   tabCount: number,
   now: Date,
-  // Focus state at the time of the triggering event, when known. Heartbeats
-  // can wait in the queue (e.g. during server retries), by which time the
-  // browser may have lost focus again.
-  { focused }: { focused?: boolean } = {},
 ): Promise<boolean> {
   const enabled = await getEnabled()
   if (!enabled) {
     console.warn('Ignoring heartbeat because client has not been enabled')
-    return false
-  }
-
-  if (
-    (await getTrackOnlyWhenFocused()) &&
-    !(focused ?? (await isBrowserFocused()))
-  ) {
-    console.debug('Ignoring heartbeat because browser is not focused')
     return false
   }
 
@@ -232,24 +260,7 @@ async function heartbeat(
     // switch; the window never extends it into the excluded interval. Passing
     // 0 here would make the merge fail and insert a duplicate zero-duration
     // event instead.
-    const previousData = await getHeartbeatData()
-    // Persist the gap before network work: a failed close must not leave the
-    // old page available to replay across later excluded samples. Even a
-    // return to the same URL must start a fresh pulse.
-    await setHeartbeatData(null)
-    if (previousData && !isExcludedEvent(previousData, exclusions)) {
-      prepareRememberedEvent(previousData, exclusions, await getStripUrlPath())
-      console.debug(
-        `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
-      )
-      await sendHeartbeat(
-        client,
-        await getBucketId(),
-        new Date(now.getTime() - 1),
-        previousData,
-        config.heartbeat.intervalInSeconds + 20,
-      )
-    }
+    await closePreviousEvent(client, new Date(now.getTime() - 1), exclusions)
     return false
   }
 
@@ -322,6 +333,8 @@ async function heartbeat(
       deepEqual(storedData, previousData),
     )
   }
+  // The first heartbeat after a gap, whichever event it comes from.
+  if (!previousData) await letOtherProfileFinish(now)
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
   await sendHeartbeat(
     client,
@@ -370,13 +383,23 @@ function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
 
 // Call this before starting asynchronous work so queue order matches event
 // order.
-function queueHeartbeat(task: () => Promise<void>) {
+function queueHeartbeat(
+  task: () => Promise<void>,
+  // Looked up now for the same reason: by the time the queue gets to this
+  // event, the browser may have lost or regained focus.
+  ignoredAtEventTime = isIgnoredForFocus(),
+) {
   // Preserve the consent state when this event arrives, even if the queue is
   // blocked until after tracking resumes. heartbeat() also checks before send.
   const enabledAtEventTime = getEnabled()
   enabledAtEventTime.catch(() => undefined)
   const queuedHeartbeat = heartbeatQueue.then(async () => {
-    if (await enabledAtEventTime) await task()
+    if (!(await enabledAtEventTime)) return
+    if (await ignoredAtEventTime) {
+      console.debug('Ignoring heartbeat because browser is not focused')
+      return
+    }
+    await task()
   })
 
   // Keep processing later heartbeats if one fails, while still returning the
@@ -557,37 +580,24 @@ export const tabUpdatedListener =
 export const windowFocusChangedListener =
   (client: AWClient) => async (windowId: number) => {
     const now = new Date()
-    await queueHeartbeat(async () => {
-      if (!(await getTrackOnlyWhenFocused())) return
-
-      if (windowId === browser.windows.WINDOW_ID_NONE) {
-        // Extend the current event up to the moment focus was lost, then
-        // forget it so the next heartbeat starts a new event instead of
-        // extending this one across the unfocused gap.
-        const previousData = await getHeartbeatData()
-        if (!previousData) return
-        if (!(await getEnabled())) {
-          // Tracking was paused after the last heartbeat; don't extend it
-          await setHeartbeatData(null)
+    const lost = windowId === browser.windows.WINDOW_ID_NONE
+    const onlyWhenFocused = getTrackOnlyWhenFocused()
+    const lookup = lost
+      ? undefined
+      : lookupTabAtEventTime(getActiveTab(windowId))
+    await queueHeartbeat(
+      async () => {
+        if (!(await onlyWhenFocused)) return
+        if (!lookup) {
+          if (await getEnabled())
+            await closePreviousEvent(client, now, await getCaptureExclusions())
           return
         }
-        console.debug('Sending heartbeat for focus loss', previousData.url)
-        await sendHeartbeat(
-          client,
-          await getBucketId(),
-          now,
-          previousData,
-          config.heartbeat.intervalInSeconds + 20,
-        )
-        await setHeartbeatData(null)
-        return
-      }
-
-      const activeWindowTab = await getActiveWindowTab()
-      const tabs = await getTabs()
-      console.debug('Sending heartbeat for focus gain', activeWindowTab?.url)
-      await heartbeat(client, activeWindowTab, tabs.length, now, {
-        focused: true,
-      })
-    })
+        const [activeWindowTab, tabCount] = await lookup
+        console.debug('Sending heartbeat for focus gain')
+        await heartbeat(client, activeWindowTab, tabCount, now)
+      },
+      // The event itself says whether the browser has focus.
+      Promise.resolve(false),
+    )
   }

@@ -23,6 +23,9 @@ export const getTab = (id: number) => browser.tabs.get(id)
 export const getTabs = (query: browser.Tabs.QueryQueryInfoType = {}) =>
   browser.tabs.query(query)
 
+export const getActiveTab = (windowId: number) =>
+  browser.tabs.query({ active: true, windowId }).then(([tab]) => tab)
+
 export const getActiveWindowTab = async (): Promise<
   browser.Tabs.Tab | undefined
 > => {

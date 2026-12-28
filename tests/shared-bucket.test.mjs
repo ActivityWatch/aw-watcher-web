@@ -24,6 +24,7 @@ const STUB_BROWSER = `
 export const store = { enabled: true, browserName: 'chrome', hostname: 'pc' }
 export const notifications = []
 export const page = { id: 1, url: 'https://a.test/', title: 'A', incognito: false }
+export const window = { focused: true }
 export default {
   storage: { local: {
     async get(keys) {
@@ -35,6 +36,7 @@ export default {
   } },
   tabs: { async query() { return [page] } },
   notifications: { create: (n) => notifications.push(n) },
+  windows: { WINDOW_ID_NONE: -1, getLastFocused: async () => window },
   runtime: { getURL: (path) => path },
 }
 `
@@ -341,3 +343,135 @@ for (const [setter, same, other] of [
         assert.equal((await a.storage.getSharedBucket()).notified, true)
     })
 }
+
+// With "Only track when browser is focused" on in both profiles.
+async function openFocused(t, urls) {
+    const { server, profiles } = await open(t, urls)
+    for (const p of profiles) {
+        p.stub.store.trackOnlyWhenFocused = true
+        p.stub.window.focused = false
+        p.focusChanged = p.heartbeat.windowFocusChangedListener(
+            p.client.getClient(),
+        )
+    }
+    let front
+    // Bring one profile, or another app, to the front and stay for some minutes.
+    const use = async (p, minutes) => {
+        if (front) {
+            front.stub.window.focused = false
+            await front.focusChanged(-1)
+        }
+        front = p
+        t.mock.timers.tick(100)
+        if (p) {
+            p.stub.window.focused = true
+            await p.focusChanged(1)
+        }
+        for (let i = 0; i < minutes; i++) {
+            t.mock.timers.tick(30_000)
+            for (const each of profiles) await each.alarm({ name: 'heartbeat' })
+            t.mock.timers.tick(30_000)
+        }
+    }
+    const recorded = () =>
+        server.events.map((e) => [e.data.url, Math.round(e.duration)])
+    return { server, profiles, use, recorded }
+}
+
+test('two profiles that only track when focused both get their time', async (t) => {
+    const { profiles, use, recorded } = await openFocused(t, [
+        'https://a.test/',
+        'https://b.test/',
+    ])
+    const [a, b] = profiles
+    await use(a, 10)
+    await use(b, 7)
+    await use(null, 5)
+    await use(a, 1)
+    await use(null, 1)
+    assert.deepEqual(recorded(), [
+        ['https://a.test/', 600],
+        ['https://b.test/', 420],
+        ['https://a.test/', 60],
+    ])
+    for (const p of profiles) {
+        assert.equal(await p.warns(), false)
+        assert.deepEqual(p.stub.notifications, [])
+    }
+})
+
+test('a visit counts even if the server only answers after it ended', async (t) => {
+    const { profiles, use, recorded } = await openFocused(t, [
+        'https://a.test/',
+    ])
+    const [a] = profiles
+    const answer = fetch
+    let release
+    const held = new Promise((resolve) => (release = resolve))
+    await use(a, 1)
+    globalThis.fetch = async (...args) => (await held, answer(...args))
+    const events = []
+    const at = (focused, seconds) => {
+        a.stub.window.focused = focused
+        events.push(a.focusChanged(focused ? 1 : -1))
+        t.mock.timers.tick(seconds * 1000)
+    }
+    at(false, 100)
+    at(true, 40)
+    at(false, 100)
+    release()
+    await Promise.all(events)
+    globalThis.fetch = answer
+    assert.deepEqual(recorded(), [
+        ['https://a.test/', 60],
+        ['https://a.test/', 40],
+    ])
+})
+
+test('quick changes between windows do not hold a profile back', async (t) => {
+    const { profiles, use, recorded } = await openFocused(t, [
+        'https://a.test/',
+        'https://b.test/',
+    ])
+    const [a, b] = profiles
+    await use(a, 1)
+    const events = []
+    // To another window of the same profile and back, then to profile b.
+    for (const windowId of [-1, 2, -1, 1, -1]) {
+        a.stub.window.focused = windowId !== -1
+        events.push(a.focusChanged(windowId))
+        t.mock.timers.tick(windowId === -1 ? 0 : 600)
+    }
+    b.stub.window.focused = true
+    events.push(b.focusChanged(1))
+    await Promise.all(events)
+    t.mock.timers.tick(47_000)
+    b.stub.window.focused = false
+    await b.focusChanged(-1)
+    assert.deepEqual(recorded().at(-1), ['https://b.test/', 47])
+})
+
+test('losing focus changes nothing while the setting is off', async (t) => {
+    const { server, profiles, minute } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    const focusChanged = a.heartbeat.windowFocusChangedListener(
+        a.client.getClient(),
+    )
+    await minute()
+    a.stub.window.focused = false
+    await focusChanged(-1)
+    for (let i = 0; i < 5; i++) await minute()
+    assert.deepEqual(
+        server.events.map((e) => e.duration),
+        [300],
+    )
+})
+
+test('a browser without windows keeps recording (Firefox for Android)', async (t) => {
+    const { server, profiles, minute } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    a.stub.store.trackOnlyWhenFocused = true
+    delete a.stub.default.windows
+    for (let i = 0; i < 3; i++) await minute()
+    assert.equal(server.events[0].duration, 120)
+})

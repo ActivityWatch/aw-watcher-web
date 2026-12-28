@@ -80,6 +80,7 @@ export const getTrackOnlyWhenFocused = async () => false
 export const getReferrerEnabled = async () => state.referrerEnabled
 export const getStripUrlPath = async () => state.stripUrlPath
 export const getHeartbeatData = async () => state.heartbeatData
+export const getHeartbeatTime = async () => undefined
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
 }

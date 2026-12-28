@@ -152,8 +152,19 @@ export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
     .get('heartbeatData')
     .then((_) => _.heartbeatData as HeartbeatData | null | undefined)
-export const setHeartbeatData = (heartbeatData: HeartbeatData | null) =>
-  browser.storage.local.set({ heartbeatData })
+// `at` is the time of the heartbeat that sent this data.
+export const setHeartbeatData = (
+  heartbeatData: HeartbeatData | null,
+  at?: Date,
+) =>
+  browser.storage.local.set({
+    heartbeatData,
+    heartbeatTime: at?.getTime() ?? null,
+  })
+export const getHeartbeatTime = (): Promise<number | null | undefined> =>
+  browser.storage.local
+    .get('heartbeatTime')
+    .then((_) => _.heartbeatTime as number | null | undefined)
 
 type BrowserName = string
 type StorageData = { [key: string]: any }

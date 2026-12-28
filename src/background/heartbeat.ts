@@ -16,6 +16,7 @@ import {
   getStripUrlPath,
   getEnabled,
   getHeartbeatData,
+  getHeartbeatTime,
   getProfileName,
   getReferrerEnabled,
   getTrackOnlyWhenFocused,
@@ -222,6 +223,18 @@ async function letOtherProfileFinish(now: Date) {
   if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
 }
 
+// The event to continue or to end. With the setting on, one that is too old for
+// the server to extend is left over from an earlier session: the browser was
+// quit without a focus change. Sending it again would record a visit that never
+// was, and skip the wait for the other profile.
+async function getPreviousData(now: Date) {
+  const data = await getHeartbeatData()
+  if (!data || !browser.windows || !(await getTrackOnlyWhenFocused()))
+    return data
+  const age = now.getTime() - ((await getHeartbeatTime()) ?? 0)
+  return age > (config.heartbeat.intervalInSeconds + 20) * 1000 ? null : data
+}
+
 // Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
   client: AWClient,
@@ -314,7 +327,7 @@ async function heartbeat(
     data.tab_group = group.title
     data.tab_group_color = group.color
   }
-  const previousData = await getHeartbeatData()
+  const previousData = await getPreviousData(now)
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
   // What the server holds. If a setting changed it below, the next heartbeat
@@ -349,7 +362,7 @@ async function heartbeat(
       : config.heartbeat.intervalInSeconds + 20,
     deepEqual(storedData, data),
   )
-  await setHeartbeatData(data)
+  await setHeartbeatData(data, now)
   return true
 }
 

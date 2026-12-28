@@ -157,7 +157,10 @@ export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
     .get(['heartbeatData', 'heartbeatAt', 'pausedAt'])
     .then(({ heartbeatData, heartbeatAt, pausedAt }) =>
-      typeof pausedAt === 'number' && !(Number(heartbeatAt) > pausedAt)
+      typeof pausedAt === 'number' &&
+      // Unless the clock was set back since, which would end all merging.
+      pausedAt <= Date.now() &&
+      !(Number(heartbeatAt) > pausedAt)
         ? null
         : (heartbeatData as HeartbeatData | null | undefined),
     )

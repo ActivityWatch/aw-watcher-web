@@ -128,7 +128,11 @@ test('tab events look for a server, or for a better one, at most every 30 s', as
                     getURL: (path) => path,
                 },
                 alarms: { create() {}, onAlarm: event },
-                tabs: { onActivated: event, onUpdated: updated },
+                tabs: {
+                    onActivated: event,
+                    onUpdated: updated,
+                    onRemoved: event,
+                },
                 storage: { managed: {}, local: {} },
             },
             '../config': {
@@ -245,7 +249,11 @@ test('a server switch by discovery drops the heartbeat of the old server', async
                     getURL: (path) => path,
                 },
                 alarms: { create() {}, onAlarm: event },
-                tabs: { onActivated: event, onUpdated: updated },
+                tabs: {
+                    onActivated: event,
+                    onUpdated: updated,
+                    onRemoved: event,
+                },
                 storage: {
                     managed: {},
                     local: {

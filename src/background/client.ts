@@ -7,6 +7,8 @@ import {
   DEFAULT_PORT,
   discoverServerBaseUrl,
   isActivityWatch,
+  parseServerPort,
+  serverBaseUrl,
   type FetchLike,
   type ServerDiscoveryResult,
 } from './serverUrl'
@@ -36,17 +38,23 @@ const localFetch: FetchLike = (url, init) => fetch(url, init)
 export const defaultServerAnswers = () =>
   isActivityWatch(DEFAULT_PORT, localFetch)
 
-/** Apply stored settings (API key, server port) before the client is used. */
+/**
+ * Apply stored settings (API key, server port) before the client is used.
+ * `defaultAnswered`: the caller has just seen the default port answer. Move there
+ * without probing again, or a second probe that times out could end on a fallback port.
+ */
 export const loadClientSettings = async (
   client: AWClient,
+  defaultAnswered = false,
 ): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
   let apiKey = await getApiKey()
-  const result = await discoverServerBaseUrl(
-    port,
-    config.isDevelopment,
-    localFetch,
-  )
+  const result: ServerDiscoveryResult =
+    defaultAnswered &&
+    !config.isDevelopment &&
+    parseServerPort(port) === undefined
+      ? { url: serverBaseUrl(undefined, false), source: 'default' }
+      : await discoverServerBaseUrl(port, config.isDevelopment, localFetch)
   // A server found on a fallback port is whoever bound that port first, and
   // nothing it answers can prove it holds this key, so it never gets the key.
   // To send the key to a server on a fallback port, set that port in settings.

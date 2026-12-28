@@ -92,7 +92,9 @@ function ensureClientReady(): Promise<void> {
         nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
         return
       }
-      serverSource = (await loadClientSettings(client)).source
+      serverSource = (
+        await loadClientSettings(client, serverSource === 'discovered')
+      ).source
       nextDiscoveryAt = Date.now() + DISCOVERY_RETRY_MS
       // The last heartbeat belongs to the server it went to. Drop it when discovery
       // switches servers, as the settings page does, so heartbeat() doesn't replay a

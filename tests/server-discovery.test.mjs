@@ -41,7 +41,7 @@ const info = { hostname: 'h', version: 'v0.14.5', testing: false }
 
 /** Settings loaded with key 'secret' stored; `servers` maps a port to the status
  *  it answers anything but `/api/0/info` with. */
-async function settingsWith(servers) {
+async function settingsWith(servers, defaultAnswered = false) {
     const keysSent = []
     const fetch = async (url, init) => {
         const { port, pathname } = new URL(url)
@@ -67,7 +67,7 @@ async function settingsWith(servers) {
         { fetch },
     )
     const client = {}
-    const { source } = await loadClientSettings(client)
+    const { source } = await loadClientSettings(client, defaultAnswered)
     assert.deepEqual(keysSent, [], 'discovery itself never sends the key')
     return { source, url: client.baseURL, token: client.token }
 }
@@ -84,6 +84,15 @@ for (const status of [401, 422]) {
 
 test('the server on the default port gets the stored key as before', async () => {
     assert.deepEqual(await settingsWith({ 5600: 401 }), {
+        source: 'default',
+        url: 'http://127.0.0.1:5600',
+        token: 'secret',
+    })
+})
+
+test('leaving a fallback port goes to the default port the caller saw answer, not to another fallback', async () => {
+    // The re-probe of 5600 would fail here (nothing listens), and 5611 is up.
+    assert.deepEqual(await settingsWith({ 5611: 401 }, true), {
         source: 'default',
         url: 'http://127.0.0.1:5600',
         token: 'secret',

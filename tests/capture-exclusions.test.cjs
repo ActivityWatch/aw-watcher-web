@@ -43,6 +43,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         getProfileName: async () => '',
         getCaptureExclusions: async () => rules,
         getStripUrlPath: async () => stripUrlPath,
+        getTrackOnlyWhenFocused: async () => false,
         getReferrerEnabled: async () => referrer !== undefined,
     }
     const mocks = {

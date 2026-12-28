@@ -99,6 +99,20 @@ export async function discoverServerBaseUrl(
     : { url: serverBaseUrl(FALLBACK_PORTS[index], false), source: 'discovered' }
 }
 
+/**
+ * The stored API key, if the server at `url` may have it: only the one the settings
+ * name (the chosen port, or the default one). Any other URL was found by probing,
+ * and nothing a probed server answers can prove that it holds this key.
+ */
+export function apiKeyFor(
+  url: string,
+  port: unknown,
+  testing: boolean,
+  apiKey: string | undefined,
+): string | undefined {
+  return url === serverBaseUrl(port, testing) ? apiKey : undefined
+}
+
 export async function resolveServerBaseUrl(
   port: unknown,
   testing: boolean,

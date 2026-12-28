@@ -3,6 +3,7 @@ import config from '../config'
 import { AWClient, FetchError } from 'aw-client'
 import { getBucketId } from '../background/client'
 import { getBrowser } from '../background/helpers'
+import { apiKeyFor, serverBaseUrl } from '../background/serverUrl'
 import { buildDomainTimeQuery, formatDuration } from './domain-time'
 import {
   getBaseUrl,
@@ -19,6 +20,7 @@ import {
   getSharedBucket,
   isSharedBucketActive,
   getApiKey,
+  getServerPort,
   getShowDomainTime,
   getSyncErrorStatus,
 } from '../storage'
@@ -168,10 +170,13 @@ async function renderDomainTime() {
     line.textContent = `Today on ${request.hostname}: loading…`
     line.title =
       'Time this browser was in front with this site open, while you were not away, as the web UI counts it. Updated when the popup opens.'
+    const testing = config.isDevelopment
+    const port = await getServerPort()
+    const baseURL = (await getBaseUrl()) ?? serverBaseUrl(port, testing)
     const client = new AWClient('aw-popup', {
-      testing: config.isDevelopment,
-      baseURL: await getBaseUrl(),
-      token: await getApiKey(),
+      testing,
+      baseURL,
+      token: apiKeyFor(baseURL, port, testing, await getApiKey()),
       timeout: 5000,
     })
     const [seconds] = await client.query(request.timeperiods, request.query)

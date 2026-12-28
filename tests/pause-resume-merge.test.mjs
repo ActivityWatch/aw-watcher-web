@@ -72,6 +72,7 @@ function setup() {
         at: (seconds) => (now = seconds * 1000),
         // What the popup's Enabled box does.
         setEnabled: storage.setEnabled,
+        enabled: storage.getEnabled,
         alarm: () =>
             heartbeat.heartbeatAlarmListener({})({ name: 'heartbeat' }),
         activate: (id) => {
@@ -195,4 +196,15 @@ test('two pauses while a heartbeat is being sent are both kept out', async () =>
     await w.alarm()
     await queued
     assert.equal(w.recorded(5, 15), 0, JSON.stringify(w.events))
+})
+
+test('a resume asked right after a pause is not overtaken by it', async () => {
+    const w = setup()
+    await w.alarm()
+    w.at(5)
+    // The popup does not wait between the two clicks.
+    const pause = w.setEnabled(false)
+    const resume = w.setEnabled(true)
+    await Promise.all([pause, resume])
+    assert.equal(await w.enabled(), true)
 })

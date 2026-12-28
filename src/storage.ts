@@ -110,15 +110,22 @@ export const getEnabled = (): Promise<Enabled> =>
 // The times of the last pauses, kept so that a heartbeat held up by a slow server
 // can tell whether any of them lies between it and a later sample (#342).
 const PAUSES_KEPT = 20
-export const setEnabled = async (enabled: Enabled) => {
-  if (enabled) return browser.storage.local.set({ enabled })
-  const { pauses } = await browser.storage.local.get('pauses')
-  return browser.storage.local.set({
-    enabled,
-    pauses: [...(Array.isArray(pauses) ? pauses : []), Date.now()].slice(
-      -PAUSES_KEPT,
-    ),
+// One at a time, in the order asked: a pause reads the stored pauses before it
+// writes, and a resume sent meanwhile must not be overtaken by it.
+let enabledWrites: Promise<unknown> = Promise.resolve()
+export const setEnabled = (enabled: Enabled): Promise<void> => {
+  const write = enabledWrites.then(async () => {
+    if (enabled) return browser.storage.local.set({ enabled })
+    const { pauses } = await browser.storage.local.get('pauses')
+    return browser.storage.local.set({
+      enabled,
+      pauses: [...(Array.isArray(pauses) ? pauses : []), Date.now()].slice(
+        -PAUSES_KEPT,
+      ),
+    })
   })
+  enabledWrites = write.catch(() => undefined)
+  return write
 }
 
 export const getShowDomainTime = (): Promise<boolean> =>

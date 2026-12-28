@@ -212,7 +212,9 @@ async function closePreviousEvent(
 // Another profile of this browser can write to the same bucket. When the user
 // changes to this one, the other one ends its event at that moment, and the
 // server can only extend a bucket's latest event: let that heartbeat go first.
-const FOCUS_GAIN_DELAY_MS = 500
+// On a busy computer it can take more than half a second. Waiting long costs
+// nothing: the heartbeat still carries the time at which the focus came.
+const FOCUS_GAIN_DELAY_MS = 3000
 async function letOtherProfileFinish(now: Date) {
   if (!(await getTrackOnlyWhenFocused())) return
   const delay = now.getTime() + FOCUS_GAIN_DELAY_MS - Date.now()

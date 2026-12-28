@@ -125,8 +125,8 @@ function fakeServer(t) {
 }
 
 let run = 0
-async function open(t, urls) {
-    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+async function open(t, urls, apis = ['Date']) {
+    t.mock.timers.enable({ apis, now: Date.UTC(2026, 0, 1) })
     const server = fakeServer(t)
     const profiles = []
     for (const url of urls) {
@@ -346,7 +346,7 @@ for (const [setter, same, other] of [
 
 // With "Only track when browser is focused" on in both profiles.
 async function openFocused(t, urls) {
-    const { server, profiles } = await open(t, urls)
+    const { server, profiles } = await open(t, urls, ['Date', 'setTimeout'])
     for (const p of profiles) {
         p.stub.store.trackOnlyWhenFocused = true
         p.stub.window.focused = false
@@ -354,28 +354,35 @@ async function openFocused(t, urls) {
             p.client.getClient(),
         )
     }
+    // Let the clock run, with everything that is due happening in order.
+    const pass = async (seconds) => {
+        for (let i = 0; i < seconds * 5; i++) {
+            t.mock.timers.tick(200)
+            for (let j = 0; j < 10; j++) await new Promise(setImmediate)
+        }
+    }
     let front
-    // Bring one profile, or another app, to the front and stay for some minutes.
-    const use = async (p, minutes) => {
+    // Bring one profile, or another app, to the front and stay for a while.
+    const use = async (p, seconds) => {
         if (front) {
             front.stub.window.focused = false
-            await front.focusChanged(-1)
+            front.focusChanged(-1)
         }
         front = p
-        t.mock.timers.tick(100)
         if (p) {
             p.stub.window.focused = true
-            await p.focusChanged(1)
+            p.focusChanged(1)
         }
-        for (let i = 0; i < minutes; i++) {
-            t.mock.timers.tick(30_000)
-            for (const each of profiles) await each.alarm({ name: 'heartbeat' })
-            t.mock.timers.tick(30_000)
+        for (; seconds >= 60; seconds -= 60) {
+            await pass(30)
+            for (const each of profiles) each.alarm({ name: 'heartbeat' })
+            await pass(30)
         }
+        await pass(seconds)
     }
     const recorded = () =>
         server.events.map((e) => [e.data.url, Math.round(e.duration)])
-    return { server, profiles, use, recorded }
+    return { server, profiles, use, pass, recorded }
 }
 
 test('two profiles that only track when focused both get their time', async (t) => {
@@ -384,11 +391,11 @@ test('two profiles that only track when focused both get their time', async (t) 
         'https://b.test/',
     ])
     const [a, b] = profiles
-    await use(a, 10)
-    await use(b, 7)
-    await use(null, 5)
-    await use(a, 1)
-    await use(null, 1)
+    await use(a, 600)
+    await use(b, 420)
+    await use(null, 300)
+    await use(a, 60)
+    await use(null, 60)
     assert.deepEqual(recorded(), [
         ['https://a.test/', 600],
         ['https://b.test/', 420],
@@ -401,26 +408,20 @@ test('two profiles that only track when focused both get their time', async (t) 
 })
 
 test('a visit counts even if the server only answers after it ended', async (t) => {
-    const { profiles, use, recorded } = await openFocused(t, [
+    const { profiles, use, pass, recorded } = await openFocused(t, [
         'https://a.test/',
     ])
     const [a] = profiles
-    const answer = fetch
+    const answer = globalThis.fetch
     let release
     const held = new Promise((resolve) => (release = resolve))
-    await use(a, 1)
+    await use(a, 60)
     globalThis.fetch = async (...args) => (await held, answer(...args))
-    const events = []
-    const at = (focused, seconds) => {
-        a.stub.window.focused = focused
-        events.push(a.focusChanged(focused ? 1 : -1))
-        t.mock.timers.tick(seconds * 1000)
-    }
-    at(false, 100)
-    at(true, 40)
-    at(false, 100)
+    await use(null, 100)
+    await use(a, 40)
+    await use(null, 100)
     release()
-    await Promise.all(events)
+    await pass(5)
     globalThis.fetch = answer
     assert.deepEqual(recorded(), [
         ['https://a.test/', 60],
@@ -428,26 +429,46 @@ test('a visit counts even if the server only answers after it ended', async (t) 
     ])
 })
 
-test('quick changes between windows do not hold a profile back', async (t) => {
+test('a slow last heartbeat still counts, and so does the next profile', async (t) => {
     const { profiles, use, recorded } = await openFocused(t, [
         'https://a.test/',
         'https://b.test/',
     ])
     const [a, b] = profiles
-    await use(a, 1)
-    const events = []
-    // To another window of the same profile and back, then to profile b.
-    for (const windowId of [-1, 2, -1, 1, -1]) {
-        a.stub.window.focused = windowId !== -1
-        events.push(a.focusChanged(windowId))
-        t.mock.timers.tick(windowId === -1 ? 0 : 600)
+    await use(a, 50)
+    const answer = globalThis.fetch
+    let first = true
+    globalThis.fetch = async (...args) => {
+        if (first) {
+            first = false
+            await new Promise((resolve) => setTimeout(resolve, 2000))
+        }
+        return answer(...args)
     }
-    b.stub.window.focused = true
-    events.push(b.focusChanged(1))
-    await Promise.all(events)
-    t.mock.timers.tick(47_000)
-    b.stub.window.focused = false
-    await b.focusChanged(-1)
+    await use(b, 40)
+    await use(null, 10)
+    globalThis.fetch = answer
+    assert.deepEqual(recorded(), [
+        ['https://a.test/', 50],
+        ['https://b.test/', 40],
+    ])
+})
+
+test('quick changes between windows do not hold a profile back', async (t) => {
+    const { profiles, use, pass, recorded } = await openFocused(t, [
+        'https://a.test/',
+        'https://b.test/',
+    ])
+    const [a, b] = profiles
+    await use(a, 60)
+    // To another window of the same profile and back, then to profile b.
+    for (const windowId of [2, 1]) {
+        a.focusChanged(-1)
+        a.focusChanged(windowId)
+        await pass(0.2)
+    }
+    await use(b, 47)
+    await use(null, 10)
     assert.deepEqual(recorded().at(-1), ['https://b.test/', 47])
 })
 

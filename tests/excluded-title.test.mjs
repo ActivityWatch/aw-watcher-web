@@ -167,6 +167,18 @@ test('the URL that "Show URL in window title" adds does not make it a new title'
     }
 })
 
+test('nor does an added URL that Chromium cut at 4096 characters', async () => {
+    const long = `${PUBLIC}?q=${'a'.repeat(5000)}`
+    for (const own of ['SECRET plan', `SECRET ${'b'.repeat(4080)}`]) {
+        const h = setup()
+        await h.update(...at(PRIVATE, own))
+        await h.update(...at(long, own))
+        const shown = `${own} - ${long}`.slice(0, 4096)
+        await h.update(...titled(long, shown))
+        assert.deepEqual(titles(h.sent), ['site.test'])
+    }
+})
+
 test('updates that still show the previous URL in the title are not a new title', async () => {
     const h = setup()
     const other = 'http://site.test/other'

@@ -126,22 +126,22 @@ const tabTitles = new Map<number, TabTitle>()
 // title this new may belong to either page.
 const TITLE_BEFORE_MOVE_MS = 1000
 
-// "Show URL in window title" rewrites a title after such a move. That is still
-// the old page's title, so compare titles without the text we add.
-function withoutUrlSuffix(title: string, urls: string[]): string {
-  for (const url of urls) {
-    let parsed: URL
+// Chromium cuts longer titles, also in the middle of the URL we add.
+const MAX_TITLE_LENGTH = 4096
+
+// What "Show URL in window title" can have added to a title at these URLs. A
+// title rewritten after a move is still the old page's title.
+function urlSuffixes(urls: string[]): string[] {
+  return urls.flatMap((url) => {
     try {
-      parsed = new URL(url)
+      const parsed = new URL(url)
+      return [false, true].map((domainOnly) =>
+        titleSuffix(titleToken(parsed, domainOnly)),
+      )
     } catch {
-      continue
+      return []
     }
-    for (const domainOnly of [false, true]) {
-      const suffix = titleSuffix(titleToken(parsed, domainOnly))
-      if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
-    }
-  }
-  return title
+  })
 }
 
 // Returns the URLs that the tab's current title may belong to. Has to see every
@@ -153,16 +153,23 @@ function trackTitle(tab: browser.Tabs.Tab, isUpdate: boolean): string[] {
   const now = Date.now()
   const reported = tab.title ?? ''
   const last = tabTitles.get(id)
-  // Several updates can report the old title, with the old URL in it, before
-  // the text we add follows the move.
-  const title =
-    last?.reported === reported
-      ? last.title
-      : withoutUrlSuffix(reported, last ? [url, last.url] : [url])
+  const suffixes = urlSuffixes(last ? [url, last.url] : [url])
+  const added = suffixes.find((suffix) => reported.endsWith(suffix)) ?? ''
+  let title = reported.slice(0, reported.length - added.length)
   let since = now
   let titleUrls = [url]
-  if (last?.title === title) {
-    ;({ since, titleUrls } = last)
+  // Several updates can report the old title, with the old URL in it, before
+  // the text we add follows the move.
+  if (
+    last &&
+    (last.reported === reported ||
+      last.title === title ||
+      suffixes.some(
+        (suffix) =>
+          (last.title + suffix).slice(0, MAX_TITLE_LENGTH) === reported,
+      ))
+  ) {
+    ;({ title, since, titleUrls } = last)
     if (url !== last.url && now - since < TITLE_BEFORE_MOVE_MS)
       titleUrls = [...titleUrls, url]
   }

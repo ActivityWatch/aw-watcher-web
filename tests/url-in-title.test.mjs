@@ -121,6 +121,50 @@ test('a page that blanks its title and puts it back gets one suffix', async () =
     assert.equal(await page.original(), 'Chat')
 })
 
+test('a page that restores a saved title gets the URL once', async () => {
+    const page = chromiumPage({ title: 'Chat', domainOnly: false })
+    await page.inject()
+    const decorated = page.document.title
+    // A blinking "New message" title saves the title and puts it back.
+    for (let i = 0; i < 3; i++) {
+        const saved = page.document.title
+        page.document.title = 'New message'
+        await page.urlChanged()
+        page.document.title = saved
+        await page.urlChanged()
+    }
+    assert.equal(page.document.title, decorated)
+    assert.equal(await page.original(), 'Chat')
+
+    page.document.title = 'New message'
+    await page.urlChanged()
+    page.document.title = `(1) ${decorated}`
+    await page.urlChanged()
+    assert.equal(page.document.title, `(1) ${decorated}`)
+    assert.equal(await page.original(), '(1) Chat')
+})
+
+test('a restored title loses the whole URL it was saved with', async () => {
+    const page = chromiumPage({
+        url: 'https://example.com/ab',
+        title: 'Chat',
+        domainOnly: false,
+    })
+    await page.inject()
+    const saved = page.document.title
+    // The new address is a prefix of the old one.
+    page.document.title = 'Chat'
+    await page.navigate('https://example.com/a')
+    assert.equal(page.document.title, 'Chat - https://example.com/a')
+    page.document.title = saved
+    await page.urlChanged()
+    assert.equal(page.document.title, 'Chat - https://example.com/a')
+    assert.equal(
+        await page.original(page.document.title, 'https://example.com/a'),
+        'Chat',
+    )
+})
+
 test('a failed injection strips a recognised suffix instead of recording it', async () => {
     const page = chromiumPage()
     page.rejectInjection()

@@ -23,6 +23,8 @@ const globals = globalThis as typeof globalThis & {
 const chrome = (globalThis as any).chrome
 
 const ORPHAN_CHECK_MS = 2000
+// How many of our own titles to remember, for pages that put one back.
+const MAX_REMEMBERED = 50
 
 function start(): Controller | undefined {
   if (chrome?.extension?.inIncognitoContext) return
@@ -54,16 +56,31 @@ function start(): Controller | undefined {
     }
   }
 
-  // The page's own title. If the page built its current title from the one we
+  // Titles we wrote in this document, newest last, with their suffix.
+  const remembered = new Map<string, string>()
+  const remember = ({ title, suffix }: Written) => {
+    remembered.delete(title)
+    remembered.set(title, suffix)
+    if (remembered.size > MAX_REMEMBERED)
+      remembered.delete(remembered.keys().next().value!)
+  }
+
+  // The page's own title. If the page built its current title from one we
   // wrote (e.g. prefixing an unread count, or appending to it), put its own
-  // title back in place of ours. Anything else is page-authored, including
-  // text that happens to look like our suffix.
+  // title back in place of ours. Pages also save a title and restore it later
+  // (blinking "New message" titles), so earlier ones count too. Anything else
+  // is page-authored, including text that happens to look like our suffix.
   const pageTitle = () => {
     const title = document.title
     const written = lastWritten()
-    if (!written || !title.includes(written.title)) return title
-    const own = written.title.slice(0, -written.suffix.length)
-    return title.replace(written.title, () => own)
+    if (written) remember(written)
+    // The longest match, since one written title can be the start of another.
+    let match = ''
+    for (const wrote of remembered.keys())
+      if (wrote.length > match.length && title.includes(wrote)) match = wrote
+    if (!match) return title
+    const own = match.slice(0, -remembered.get(match)!.length)
+    return title.replace(match, () => own)
   }
 
   let observedHead: HTMLHeadElement | null = null

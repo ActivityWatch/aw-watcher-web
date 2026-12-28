@@ -107,8 +107,10 @@ type Enabled = boolean
 export const waitForEnabled = () => waitForKey('enabled', true)
 export const getEnabled = (): Promise<Enabled> =>
   browser.storage.local.get('enabled').then((_) => Boolean(_.enabled))
+// Also forget the last page: the next heartbeat would otherwise extend its event
+// over a short pause, and record time the user asked not to (#342).
 export const setEnabled = (enabled: Enabled) =>
-  browser.storage.local.set({ enabled })
+  browser.storage.local.set({ enabled, heartbeatData: null })
 
 export const getShowDomainTime = (): Promise<boolean> =>
   browser.storage.local

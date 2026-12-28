@@ -17,8 +17,12 @@ export function parseExclusionLines(text: string): string[] {
 
 // WHATWG keeps an IPv6 host bracketed (`[::1]`) and accepts `_` in labels, which
 // internal networks use (`my_host.lan`). Both are hosts the browser reports in
-// tab URLs, so a rule for them must be storable and matchable.
-const HOSTNAME_PATTERN = /^(?:[a-z0-9_.-]+|\[[0-9a-f:.]+\])$/
+// tab URLs, so a rule for them must be storable and matchable. Dot-separated
+// labels cannot be empty: URL parsing accepts `.example.com`, but a page's
+// hostname never starts with a dot, so storing such a rule would exclude
+// nothing while the settings page reported it as saved.
+const HOSTNAME_PATTERN =
+  /^(?:[a-z0-9_][a-z0-9_-]*(?:\.[a-z0-9_][a-z0-9_-]*)*|\[[0-9a-f:.]+\])$/
 
 // Normalize the forms a user may paste into the hostname box: a bare host, a
 // host with a port, or a full URL. A leading `*.` widens the rule to

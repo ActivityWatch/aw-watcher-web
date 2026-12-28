@@ -479,6 +479,27 @@ test('hostname rules accept ports, pasted URLs, and *. subdomain wildcards', () 
     }
 })
 
+test('hostname rules refuse leading dots and empty labels', () => {
+    const { parseHostnameRule } = loadExclusions()
+    for (const invalid of [
+        '.private.example',
+        '..private.example',
+        'private..example',
+        '*. .private.example',
+        '.',
+    ]) {
+        assert.equal(parseHostnameRule(invalid), null, invalid)
+    }
+    // A trailing dot still denotes the same fully-qualified host.
+    assert.deepEqual(
+        { ...parseHostnameRule('private.example.') },
+        {
+            hostname: 'private.example',
+            includeSubdomains: false,
+        },
+    )
+})
+
 test('single-label intranet hostname rules save and exclude only matching hosts', async () => {
     const { parseHostnameRule } = loadExclusions()
     for (const [rule, hostname] of [

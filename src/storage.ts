@@ -107,10 +107,10 @@ type Enabled = boolean
 export const waitForEnabled = () => waitForKey('enabled', true)
 export const getEnabled = (): Promise<Enabled> =>
   browser.storage.local.get('enabled').then((_) => Boolean(_.enabled))
-// Also forget the last page: the next heartbeat would otherwise extend its event
-// over a short pause, and record time the user asked not to (#342).
 export const setEnabled = (enabled: Enabled) =>
-  browser.storage.local.set({ enabled, heartbeatData: null })
+  browser.storage.local.set(
+    enabled ? { enabled } : { enabled, pausedAt: Date.now() },
+  )
 
 export const getShowDomainTime = (): Promise<boolean> =>
   browser.storage.local
@@ -150,12 +150,25 @@ export const watchCaptureExclusions = (cb: () => void | Promise<void>) =>
   watchKey('captureExclusions', cb)
 
 type HeartbeatData = IEvent['data']
+// Null for a page from before the last pause: the next heartbeat would otherwise
+// extend its event over a short pause, and record time the user asked not to
+// (#342). Checked here because a slow heartbeat can be stored after the pause.
 export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
-    .get('heartbeatData')
-    .then((_) => _.heartbeatData as HeartbeatData | null | undefined)
-export const setHeartbeatData = (heartbeatData: HeartbeatData | null) =>
-  browser.storage.local.set({ heartbeatData })
+    .get(['heartbeatData', 'heartbeatAt', 'pausedAt'])
+    .then(({ heartbeatData, heartbeatAt, pausedAt }) =>
+      typeof pausedAt === 'number' && !(Number(heartbeatAt) > pausedAt)
+        ? null
+        : (heartbeatData as HeartbeatData | null | undefined),
+    )
+export const setHeartbeatData = (
+  heartbeatData: HeartbeatData | null,
+  at?: Date,
+) =>
+  browser.storage.local.set({
+    heartbeatData,
+    heartbeatAt: at?.getTime() ?? null,
+  })
 
 type BrowserName = string
 type StorageData = { [key: string]: any }

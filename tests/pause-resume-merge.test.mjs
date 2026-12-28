@@ -12,6 +12,7 @@ function setup() {
             if (args.length) super(...args)
             else super(now)
         }
+        static now = () => now
     }
     const state = { enabled: true }
     const local = {
@@ -52,7 +53,7 @@ function setup() {
         await hooks.sending?.()
     }
     const mocks = { 'webextension-polyfill': browser, 'aw-client': {} }
-    const storage = loadModule('src/storage.ts', mocks)
+    const storage = loadModule('src/storage.ts', mocks, { Date: Clock })
     const heartbeat = loadModule(
         'src/background/heartbeat.ts',
         {
@@ -117,14 +118,27 @@ for (const changeTab of [false, true]) {
     })
 }
 
-test('a pause while a heartbeat is being sent is not recorded either', async () => {
+test('a pause that starts and ends while a heartbeat is being sent is not recorded', async () => {
     const w = setup()
-    w.hooks.sending = () => w.setEnabled(false)
+    w.hooks.sending = async () => {
+        w.hooks.sending = undefined
+        w.at(5)
+        await w.setEnabled(false)
+        w.at(55)
+        await w.setEnabled(true)
+    }
     await w.alarm()
-    w.hooks.sending = undefined
-    w.at(55)
+    w.at(60)
+    await w.alarm()
+    assert.equal(w.recorded(5, 55), 0, JSON.stringify(w.events))
+})
+
+test('switching on while already on, as an update does, loses no time', async () => {
+    const w = setup()
+    await w.alarm()
+    w.at(5)
     await w.setEnabled(true)
     w.at(60)
     await w.alarm()
-    assert.equal(w.recorded(0, 55), 0, JSON.stringify(w.events))
+    assert.equal(w.recorded(0, 60), 60, JSON.stringify(w.events))
 })

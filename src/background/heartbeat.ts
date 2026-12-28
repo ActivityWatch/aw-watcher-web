@@ -402,8 +402,7 @@ async function heartbeat(
       : config.heartbeat.intervalInSeconds + 20,
     deepEqual(storedData, data),
   )
-  // Paused while this was being sent: leave the page forgotten.
-  if (await getEnabled()) await setHeartbeatData(data)
+  await setHeartbeatData(data, now)
   return true
 }
 

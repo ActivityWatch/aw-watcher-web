@@ -179,6 +179,30 @@ test('nor does an added URL that Chromium cut at 4096 characters', async () => {
     }
 })
 
+test('nor does an unread counter or an unsaved mark', async () => {
+    for (const marked of [
+        '(1) SECRET plan',
+        '[12+] SECRET plan',
+        '* SECRET plan',
+        'SECRET plan •',
+        'SECRET plan (3)',
+    ]) {
+        const h = setup()
+        await h.update(...at(PRIVATE, 'SECRET plan'))
+        await h.update(...at(PUBLIC, 'SECRET plan'))
+        await h.update(...titled(PUBLIC, marked))
+        assert.deepEqual(titles(h.sent), ['site.test'], marked)
+    }
+})
+
+test('a longer title that starts with the old one is a new title', async () => {
+    const h = setup()
+    await h.update(...at(PRIVATE, 'Docs'))
+    await h.update(...at(PUBLIC, 'Docs'))
+    await h.update(...titled(PUBLIC, 'Docs - Guide 2'))
+    assert.equal(h.sent.at(-1)[1], 'Docs - Guide 2')
+})
+
 test('updates that still show the previous URL in the title are not a new title', async () => {
     const h = setup()
     const other = 'http://site.test/other'

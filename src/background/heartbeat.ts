@@ -144,6 +144,13 @@ function urlSuffixes(urls: string[]): string[] {
   })
 }
 
+// A title without unread counters and unsaved marks at its ends. Apps add those
+// to whatever title is there: "(1) Inbox", "* Notes", "Report •".
+const withoutMarks = (title: string) =>
+  title
+    .replace(/^(?:[([{]\d+\+?[)\]}]|[^\p{L}\p{N}([{])+/u, '')
+    .replace(/(?:[([{]\d+\+?[)\]}]|[^\p{L}\p{N})\]}])+$/u, '')
+
 // Returns the URLs that the tab's current title may belong to. Has to see every
 // title change, also in background tabs and on excluded pages. A tab that was
 // looked up can be older than the last update, so it never replaces one.
@@ -164,6 +171,8 @@ function trackTitle(tab: browser.Tabs.Tab, isUpdate: boolean): string[] {
     last &&
     (last.reported === reported ||
       last.title === title ||
+      (withoutMarks(title) !== '' &&
+        withoutMarks(last.title) === withoutMarks(title)) ||
       suffixes.some(
         (suffix) =>
           (last.title + suffix).slice(0, MAX_TITLE_LENGTH) === reported,

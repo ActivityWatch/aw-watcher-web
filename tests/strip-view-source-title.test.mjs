@@ -122,3 +122,12 @@ test('control: the same page without view-source: is shortened', async () => {
     )
     assert.deepEqual(event, { url: 'http://site.test/', title: 'site.test' })
 })
+
+test('a long page title that starts with the URL keeps its own text', async () => {
+    const url = `http://site.test/${'x'.repeat(4070)}`
+    const title = `${url.slice('http://'.length)} - report`
+    assert.ok(title.length > 4096 - 'view-source:'.length)
+    assert.ok(title.length < 4096)
+    const [event] = await record([[url, title]], { strip: true })
+    assert.equal(event.title, title)
+})

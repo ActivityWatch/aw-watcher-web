@@ -156,6 +156,7 @@ async function startWorker({
             },
             './heartbeat': {
                 heartbeatAlarmListener() {},
+                async restoreTabTitles() {},
                 async sendInitialHeartbeat() {
                     // The real one reaches the bucket id through getBucketId().
                     await hostnameLookup

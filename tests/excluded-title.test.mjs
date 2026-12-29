@@ -9,7 +9,11 @@ const PRIVATE = 'http://site.test/private/doc'
 const PUBLIC = 'http://site.test/public'
 
 // Runs the real heartbeat.ts for one tab, unless an update names another.
-function setup({ prefixes = ['http://site.test/private/'], strip } = {}) {
+function setup({
+    prefixes = ['http://site.test/private/'],
+    strip,
+    session,
+} = {}) {
     const sent = []
     let stored = null
     let current
@@ -60,6 +64,7 @@ function setup({ prefixes = ['http://site.test/private/'], strip } = {}) {
     const client = {}
     return {
         sent,
+        restore: () => heartbeat.restoreTabTitles(session),
         wait: (ms) => void (now += ms),
         lookUp: (tab) =>
             void (current = { id: 1, active: true, incognito: false, ...tab }),
@@ -76,6 +81,17 @@ function setup({ prefixes = ['http://site.test/private/'], strip } = {}) {
             heartbeat.heartbeatAlarmListener(client)({ name: 'heartbeat' }),
         initial: () => heartbeat.sendInitialHeartbeat(client),
         close: (id) => heartbeat.tabRemovedListener(id),
+    }
+}
+
+// Stands in for browser.storage.session, which outlives the background script.
+function sessionStorage() {
+    const data = {}
+    return {
+        data,
+        get: async () => structuredClone(data),
+        set: async (items) => void Object.assign(data, structuredClone(items)),
+        remove: async (key) => void delete data[key],
     }
 }
 
@@ -249,4 +265,48 @@ test('without an exclusion the title is recorded as the browser reports it', asy
     await h.update(...at(PRIVATE, 'Plan'))
     await h.update(...at(PUBLIC, 'Plan'))
     assert.deepEqual(titles(h.sent), ['Plan'])
+})
+
+test('the excluded title is recognised after the background script restarted', async () => {
+    const session = sessionStorage()
+    const before = setup({ session })
+    await before.restore()
+    await before.update(...at(PRIVATE, 'SECRET plan'))
+    // The move itself starts the script again: its first event.
+    const after = setup({ session })
+    await after.restore()
+    await after.update(...at(PUBLIC, 'SECRET plan'))
+    assert.deepEqual(after.sent, [[PUBLIC, 'site.test']])
+    await after.update(...titled(PUBLIC, 'Public'))
+    assert.deepEqual(after.sent.at(-1), [PUBLIC, 'Public'])
+})
+
+test('a restart keeps the titles of allowed pages, and closed tabs are not stored', async () => {
+    const session = sessionStorage()
+    const before = setup({ session })
+    await before.restore()
+    await before.update(...at(PUBLIC, 'My app'))
+    await before.update({ url: PRIVATE }, { id: 2, url: PRIVATE, title: 'S' })
+    before.close(2)
+    assert.deepEqual(Object.keys(session.data), ['tabTitle:1'])
+    const after = setup({ session })
+    await after.restore()
+    after.wait(1000)
+    await after.update(...at(PRIVATE, 'My app'))
+    await after.update(...at(PUBLIC, 'My app'))
+    assert.deepEqual(titles(after.sent), ['My app'])
+})
+
+test('session storage that is missing or fails does not stop recording', async () => {
+    const fail = async () => {
+        throw new Error('quota')
+    }
+    for (const session of [undefined, { get: fail, set: fail, remove: fail }]) {
+        const h = setup({ session })
+        await h.restore()
+        await h.update(...at(PRIVATE, 'SECRET plan'))
+        await h.update(...at(PUBLIC, 'SECRET plan'))
+        h.close(1)
+        assert.deepEqual(h.sent, [[PUBLIC, 'site.test']])
+    }
 })

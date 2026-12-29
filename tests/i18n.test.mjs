@@ -138,6 +138,19 @@ describe('i18n runtime helper and Simplified Chinese rendering', () => {
         )
     })
 
+    it('keeps html lang as en when browser locale falls back to default catalog', () => {
+        globalThis.browser = {
+            i18n: createFakeBrowserI18n(enMessages, 'fr-FR'),
+        }
+        const html = readFileSync(join(ROOT, 'src/consent/index.html'), 'utf8')
+        const { document } = parseHTML(html)
+
+        applyI18n(document)
+
+        assert.equal(document.documentElement.lang, 'en')
+        assert.equal(document.querySelector('h1').textContent, 'Privacy Notice')
+    })
+
     it('localizes consent dialog in zh_CN', () => {
         globalThis.browser = {
             i18n: createFakeBrowserI18n(zhMessages, 'zh-CN'),

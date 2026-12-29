@@ -1,4 +1,7 @@
 {
+    "htmlLang": {
+        "message": "en"
+    },
     "extensionDescription": {
         "message": "Log the current tab and your browser activity with ActivityWatch."
     },

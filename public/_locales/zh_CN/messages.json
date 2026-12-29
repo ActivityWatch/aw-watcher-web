@@ -1,4 +1,7 @@
 {
+    "htmlLang": {
+        "message": "zh-CN"
+    },
     "extensionDescription": {
         "message": "使用 ActivityWatch 记录当前标签页及你的浏览器活动。"
     },

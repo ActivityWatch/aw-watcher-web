@@ -8,7 +8,6 @@ interface BrowserI18n {
     messageName: string,
     substitutions?: string | string[],
   ) => string
-  getUILanguage?: () => string
 }
 
 function getBrowserI18n(): BrowserI18n | undefined {
@@ -58,15 +57,6 @@ export function t(
   return formatFallback(fallback, substitutions)
 }
 
-export function getUiLanguage(): string | undefined {
-  try {
-    const lang = getBrowserI18n()?.getUILanguage?.()
-    return lang || undefined
-  } catch {
-    return undefined
-  }
-}
-
 // Rebuild an element containing inline markup slots (e.g. <code>, <a>, <b>)
 // using only Text nodes and existing Element references — no innerHTML.
 function applyRichMessage(doc: Document, el: Element, key: string): void {
@@ -107,9 +97,8 @@ function applyRichMessage(doc: Document, el: Element, key: string): void {
 export function applyI18n(doc: Document): void {
   if (typeof doc.querySelectorAll !== 'function') return
 
-  const uiLang = getUiLanguage()
-  if (uiLang && doc.documentElement) {
-    doc.documentElement.lang = uiLang
+  if (doc.documentElement) {
+    doc.documentElement.lang = t('htmlLang', 'en')
   }
 
   for (const el of Array.from(doc.querySelectorAll('[data-i18n]'))) {

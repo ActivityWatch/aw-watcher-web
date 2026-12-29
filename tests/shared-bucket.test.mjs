@@ -58,6 +58,7 @@ async function profile(name) {
     )
     for (const file of [
         'capture-exclusions',
+        'urlInTitle',
         'storage',
         'background/browserFork',
         'background/client',

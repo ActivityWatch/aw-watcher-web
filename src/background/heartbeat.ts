@@ -23,6 +23,7 @@ import deepEqual from 'deep-equal'
 import { CaptureExclusions, isCaptureExcluded } from '../capture-exclusions'
 import * as punycode from 'punycode.js'
 import { originalTitle } from './urlInTitle'
+import { titleSuffix, titleToken } from '../urlInTitle'
 
 // How far apart two heartbeats of the same page may be and still make one event;
 // the time between two that are further apart is not recorded. Chromium 120 to
@@ -55,6 +56,17 @@ function decodeURL(url: string): string {
   }
 }
 
+// The host as titles show it. Without the port in the punycode call, which
+// takes it for a part of the last label.
+function displayHost(parsed: URL): string {
+  const host = punycode.toUnicode(parsed.hostname)
+  return parsed.port ? `${host}:${parsed.port}` : host
+}
+
+// As the browser titles the front page of the same site.
+const siteTitle = (parsed: URL) =>
+  displayHost(parsed).replace(/^www\./, '') || parsed.protocol
+
 // Browsers title a page that is still loading, or has no title, with its own
 // URL: without scheme, credentials and `www.`, and with some escapes decoded.
 // With "Strip URL path" on, that title would give the path away. Page titles
@@ -64,12 +76,10 @@ function stripUrlTitle(title: string, url: string): string {
   let host: string
   try {
     parsed = new URL(url)
-    // Without the port, which punycode takes for a part of the last label.
-    host = punycode.toUnicode(parsed.hostname)
+    host = displayHost(parsed)
   } catch {
     return title
   }
-  if (parsed.port) host += `:${parsed.port}`
   // Compared as bytes: browsers differ in which escapes they decode, and a URL
   // may hold bytes that are no valid UTF-8.
   const plain = (text: string) => {
@@ -101,8 +111,90 @@ function stripUrlTitle(title: string, url: string): string {
       ? plain(form) === shown
       : plain(form).startsWith(shown.slice(0, 1000)),
   )
-  // As the browser titles the front page of the same site.
-  return isUrl ? host.replace(/^www\./, '') || parsed.protocol : title
+  return isUrl ? siteTitle(parsed) : title
+}
+
+// When a page changes its address itself (history.pushState), the browser
+// reports the new URL while the tab still has the old page's title. Remember
+// for each tab at which URL its current title appeared, so that the title of an
+// excluded page is not recorded for the page that follows it (#345).
+type TabTitle = {
+  reported: string
+  title: string
+  since: number
+  // More than one if the page moved right after the title appeared.
+  titleUrls: string[]
+  url: string
+}
+const tabTitles = new Map<number, TabTitle>()
+
+// Some pages set the next page's title just before they change the address. A
+// title this new may belong to either page.
+const TITLE_BEFORE_MOVE_MS = 1000
+
+// Chromium cuts longer titles, also in the middle of the URL we add.
+const MAX_TITLE_LENGTH = 4096
+
+// What "Show URL in window title" can have added to a title at these URLs. A
+// title rewritten after a move is still the old page's title.
+function urlSuffixes(urls: string[]): string[] {
+  return urls.flatMap((url) => {
+    try {
+      const parsed = new URL(url)
+      return [false, true].map((domainOnly) =>
+        titleSuffix(titleToken(parsed, domainOnly)),
+      )
+    } catch {
+      return []
+    }
+  })
+}
+
+// A title without unread counters and unsaved marks at its ends. Apps add those
+// to whatever title is there: "(1) Inbox", "* Notes", "Report •".
+const withoutMarks = (title: string) =>
+  title
+    .replace(/^(?:[([{]\d+\+?[)\]}]|[^\p{L}\p{N}([{])+/u, '')
+    .replace(/(?:[([{]\d+\+?[)\]}]|[^\p{L}\p{N})\]}])+$/u, '')
+
+// Returns the URLs that the tab's current title may belong to. Has to see every
+// title change, also in background tabs and on excluded pages. A tab that was
+// looked up can be older than the last update, so it never replaces one.
+function trackTitle(tab: browser.Tabs.Tab, isUpdate: boolean): string[] {
+  const { id, url } = tab
+  if (id === undefined || !url) return []
+  const now = Date.now()
+  const reported = tab.title ?? ''
+  const last = tabTitles.get(id)
+  const suffixes = urlSuffixes(last ? [url, last.url] : [url])
+  const added = suffixes.find((suffix) => reported.endsWith(suffix)) ?? ''
+  let title = reported.slice(0, reported.length - added.length)
+  let since = now
+  let titleUrls = [url]
+  // Several updates can report the old title, with the old URL in it, before
+  // the text we add follows the move.
+  if (
+    last &&
+    (last.reported === reported ||
+      last.title === title ||
+      (withoutMarks(title) !== '' &&
+        withoutMarks(last.title) === withoutMarks(title)) ||
+      suffixes.some(
+        (suffix) =>
+          (last.title + suffix).slice(0, MAX_TITLE_LENGTH) === reported,
+      ))
+  ) {
+    ;({ title, since, titleUrls } = last)
+    if (url !== last.url && now - since < TITLE_BEFORE_MOVE_MS)
+      titleUrls = [...titleUrls, url]
+  }
+  if (isUpdate || !last)
+    tabTitles.set(id, { reported, title, since, titleUrls, url })
+  return titleUrls
+}
+
+export const tabRemovedListener = (tabId: number) => {
+  tabTitles.delete(tabId)
 }
 
 // Stored URLs use Unicode hosts for display. Also re-check the browser's
@@ -172,7 +264,11 @@ type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 type HeartbeatTab = Pick<
   browser.Tabs.Tab,
   'id' | 'url' | 'title' | 'audible' | 'incognito'
-> & { groupId?: number }
+> & {
+  groupId?: number
+  // Where the title appeared: another URL if the page kept it while moving.
+  titleUrls: string[]
+}
 
 // Returns whether the tab's data was handed to sendHeartbeat.
 async function heartbeat(
@@ -215,7 +311,7 @@ async function heartbeat(
     // switch; the window never extends it into the excluded interval. Passing
     // 0 here would make the merge fail and insert a duplicate zero-duration
     // event instead.
-    const previousData = await getHeartbeatData()
+    const previousData = await getHeartbeatData(now)
     // Persist the gap before network work: a failed close must not leave the
     // old page available to replay across later excluded samples. Even a
     // return to the same URL must start a fresh pulse.
@@ -248,11 +344,16 @@ async function heartbeat(
   const { id, url, audible, incognito, groupId } = tab
   // With "Show URL in window title" on, the tab title carries the URL that
   // this extension added; record the page's own title.
-  const title = await originalTitle(id, url, tab.title)
+  let title = await originalTitle(id, url, tab.title)
   if (title === undefined) {
     // The page changed while its title was read; its next update is sent.
     console.debug('Ignoring heartbeat because the tab changed while read')
     return false
+  }
+  if (tab.titleUrls.some((from) => isExcludedUrl(from, exclusions))) {
+    // Record the visit, but under the site's name until the page has a title
+    // of its own.
+    title = siteTitle(new URL(url))
   }
   const stripUrlPath = await getStripUrlPath()
   const data: IEvent['data'] = {
@@ -283,7 +384,7 @@ async function heartbeat(
     data.tab_group = group.title
     data.tab_group_color = group.color
   }
-  const previousData = await getHeartbeatData()
+  const previousData = await getHeartbeatData(now)
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
   // What the server holds. If a setting changed it below, the next heartbeat
@@ -314,7 +415,7 @@ async function heartbeat(
     previousData === null || previousExcluded ? 0 : MERGE_WINDOW_IN_SECONDS,
     deepEqual(storedData, data),
   )
-  await setHeartbeatData(data)
+  await setHeartbeatData(data, now)
   return true
 }
 
@@ -323,7 +424,7 @@ async function heartbeat(
 // transaction so each update observes the preceding update.
 let heartbeatQueue: Promise<void> = Promise.resolve()
 
-function snapshotTab(tab: TabWithGroup): HeartbeatTab {
+function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
   return {
     id: tab.id,
     url: tab.url,
@@ -331,6 +432,7 @@ function snapshotTab(tab: TabWithGroup): HeartbeatTab {
     audible: tab.audible,
     incognito: tab.incognito,
     groupId: tab.groupId,
+    titleUrls: trackTitle(tab, isUpdate),
   }
 }
 
@@ -372,7 +474,12 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
     const activeWindowTab = await getActiveWindowTab()
     const tabs = await getTabs()
     console.debug('Sending initial heartbeat')
-    await heartbeat(client, activeWindowTab, tabs.length, now)
+    await heartbeat(
+      client,
+      activeWindowTab && snapshotTab(activeWindowTab),
+      tabs.length,
+      now,
+    )
   })
 }
 
@@ -488,6 +595,7 @@ export const tabUpdatedListener =
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType & { groupId?: number },
     tab: browser.Tabs.Tab,
   ) => {
+    const tabSnapshot = snapshotTab(tab, true)
     if (
       changeInfo.url === undefined &&
       changeInfo.title === undefined &&
@@ -504,7 +612,6 @@ export const tabUpdatedListener =
       changeInfo.url === undefined &&
       changeInfo.groupId === undefined &&
       changeInfo.audible === undefined
-    const tabSnapshot = snapshotTab(tab)
     const throttled = () => isTitleThrottled(tabId, tabSnapshot.url, now)
     const limited = titleOnly && !isTitleSettling(tabId, now)
     if (limited && throttled()) return

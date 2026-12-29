@@ -114,6 +114,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         tabs: {
             async create() {},
             onActivated: noopEvent,
+            onRemoved: noopEvent,
             onUpdated: noopEvent,
         },
         alarms: { create() {}, onAlarm: noopEvent },

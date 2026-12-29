@@ -137,7 +137,8 @@ of them. With a path, any address that starts with the text matches:
 Blank lists preserve normal tracking. These rules apply before this extension logs or sends a matching tab's URL and title. The
 same rules apply to the optional referrer: a page on an excluded host or prefix
 is never recorded as the referrer of the next page, even with "strip URL path"
-on.
+on. A page that follows an excluded one without a page load, as in single-page
+apps, is recorded with the site's name as its title until it sets its own.
 
 Existing history is not deleted, desktop window watchers may still record the
 browser window title, and a previously recorded permitted event can retain its

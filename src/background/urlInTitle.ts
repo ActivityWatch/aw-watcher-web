@@ -212,7 +212,18 @@ function readOriginalTitle(
   title: string,
   writtenTitleAttr: string,
 ) {
-  if (location.href !== url) return undefined
+  let expectedUrl = url
+  try {
+    const parsed = new URL(url)
+    if (parsed.username || parsed.password) {
+      parsed.username = ''
+      parsed.password = ''
+      expectedUrl = parsed.href
+    }
+  } catch {
+    // Keep url as-is if it cannot be parsed.
+  }
+  if (location.href !== expectedUrl) return null
   let written
   try {
     written = JSON.parse(
@@ -288,6 +299,8 @@ function stripWrittenSuffix(title: string, url: string): string {
   } catch {
     return title
   }
+  parsed.username = ''
+  parsed.password = ''
   for (const token of [titleToken(parsed, false), titleToken(parsed, true)]) {
     const suffix = titleSuffix(token)
     if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
@@ -328,13 +341,14 @@ export async function originalTitle(
     // domain-only mode) while splitting the event against stripped samples.
     // Strip a suffix we can recognise locally instead of dropping the sample.
     if (results === undefined) return stripWrittenSuffix(title, url)
+    if (results[0]?.result === null) return stripWrittenSuffix(title, url)
     return typeof results[0]?.result === 'string'
       ? results[0].result
       : undefined
   } catch {
-    // Restricted pages, closed tabs, and pages without injection permission
-    // keep their own title exactly as reported by the browser.
-    return title
+    // Closed tabs, restricted pages, and pages without injection permission:
+    // strip a suffix we can recognise locally instead of recording it as-is.
+    return stripWrittenSuffix(title, url)
   }
 }
 

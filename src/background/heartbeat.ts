@@ -141,6 +141,35 @@ type TabTitle = {
 }
 const tabTitles = new Map<number, TabTitle>()
 
+// The browser can stop the background script while a page is being read, and
+// start it again for the move itself. Session storage outlives that. It is kept
+// in memory only, so nothing about an excluded page reaches the disk. Undefined
+// in browsers without it.
+let titleStore: browser.Storage.StorageArea | undefined
+const TITLE_KEY = 'tabTitle:'
+
+// Has to finish before the first tab event is handled.
+export async function restoreTabTitles(
+  store: browser.Storage.StorageArea | undefined,
+) {
+  titleStore = store
+  try {
+    for (const [key, value] of Object.entries((await store?.get()) ?? {})) {
+      if (key.startsWith(TITLE_KEY))
+        tabTitles.set(Number(key.slice(TITLE_KEY.length)), value as TabTitle)
+    }
+  } catch (err) {
+    console.error('Could not restore tab titles:', err)
+  }
+}
+
+function rememberTitle(id: number, entry: TabTitle) {
+  tabTitles.set(id, entry)
+  titleStore
+    ?.set({ [TITLE_KEY + id]: entry })
+    .catch((err) => console.error('Could not store a tab title:', err))
+}
+
 // Some pages set the next page's title just before they change the address. A
 // title this new may belong to either page.
 const TITLE_BEFORE_MOVE_MS = 1000
@@ -202,12 +231,15 @@ function trackTitle(tab: browser.Tabs.Tab, isUpdate: boolean): string[] {
       titleUrls = [...titleUrls, url]
   }
   if (isUpdate || !last)
-    tabTitles.set(id, { reported, title, since, titleUrls, url })
+    rememberTitle(id, { reported, title, since, titleUrls, url })
   return titleUrls
 }
 
 export const tabRemovedListener = (tabId: number) => {
   tabTitles.delete(tabId)
+  titleStore
+    ?.remove(TITLE_KEY + tabId)
+    .catch((err) => console.error('Could not forget a tab title:', err))
 }
 
 // Stored URLs use Unicode hosts for display. Also re-check the browser's

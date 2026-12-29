@@ -21,7 +21,12 @@ const SOURCE = ts.transpileModule(
 
 const settled = () => new Promise((resolve) => setImmediate(resolve))
 
-async function openSettings({ granted = false, answer = true, target } = {}) {
+async function openSettings({
+    granted = false,
+    answer = true,
+    removable = true,
+    target,
+} = {}) {
     const state = { granted, requests: 0, removals: 0, reloads: 0 }
     const isTabGroups = (p) => p?.permissions?.[0] === 'tabGroups'
     const browser = {
@@ -41,6 +46,7 @@ async function openSettings({ granted = false, answer = true, target } = {}) {
             async remove(p) {
                 if (!isTabGroups(p)) return true
                 state.removals++
+                if (!removable) throw new Error('synthetic failure')
                 state.granted = false
                 return true
             },
@@ -155,6 +161,17 @@ test('Chrome: unticking and saving gives the permission back', async () => {
     assert.equal(page.state.granted, true, 'nothing changes before Save')
     await page.save()
     assert.equal(page.state.granted, false)
+})
+
+test('Chrome: the other settings are saved if the removal fails', async () => {
+    const page = await openSettings({
+        target: 'chrome',
+        granted: true,
+        removable: false,
+    })
+    await page.tick(false)
+    await page.save()
+    assert.equal(page.state.removals, 1)
 })
 
 for (const target of ['firefox', 'safari']) {

@@ -198,7 +198,13 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
       canAskForTabGroups &&
       !document.querySelector<HTMLInputElement>('#tabGroupsEnabled')?.checked
     ) {
-      await browser.permissions.remove(TAB_GROUPS_PERMISSION)
+      // A failure must not keep the other settings from being saved. The box
+      // is ticked again the next time the settings are opened.
+      await browser.permissions
+        .remove(TAB_GROUPS_PERMISSION)
+        .catch((error) =>
+          console.debug('Could not remove tab groups permission:', error),
+        )
     }
     await setStripUrlPath(stripUrlPath)
     // Drop the last heartbeat and the shared-bucket warning only when the effective destination changes,

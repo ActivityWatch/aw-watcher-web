@@ -152,6 +152,8 @@ test('tab events look for a server, or for a better one, at most every 30 s', as
                 heartbeatAlarmListener: listener,
                 tabActivatedListener: listener,
                 tabUpdatedListener: listener,
+                tabRemovedListener() {},
+                async restoreTabTitles() {},
                 async sendInitialHeartbeat() {},
             },
             './client': {
@@ -280,6 +282,8 @@ test('a server switch by discovery drops the heartbeat of the old server', async
                 heartbeatAlarmListener: listener,
                 tabActivatedListener: listener,
                 tabUpdatedListener: listener,
+                tabRemovedListener() {},
+                async restoreTabTitles() {},
                 async sendInitialHeartbeat() {},
             },
             './client': {

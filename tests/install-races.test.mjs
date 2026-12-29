@@ -114,6 +114,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         tabs: {
             async create() {},
             onActivated: noopEvent,
+            onRemoved: noopEvent,
             onUpdated: noopEvent,
         },
         alarms: { create() {}, onAlarm: noopEvent },
@@ -149,6 +150,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         '../config': config,
         './heartbeat': {
             heartbeatAlarmListener() {},
+            async restoreTabTitles() {},
             async sendInitialHeartbeat() {
                 bucketIds.push(await client.getBucketId())
             },

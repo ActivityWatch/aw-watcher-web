@@ -68,7 +68,7 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const hostnameInput = document.querySelector<HTMLInputElement>('#hostname')
   if (!hostnameInput) return
 
-  const hostname = hostnameInput.value
+  const hostname = hostnameInput.value.trim()
 
   const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
   const apiKey = apiKeyInput?.value?.trim() ?? ''
@@ -236,6 +236,9 @@ function toggleCustomBrowserInput(): void {
     const isOther = browserSelect.value === 'other'
     customInput.style.display = isOther ? 'block' : 'none'
     customInput.required = isOther
+    // The browser checks hidden fields too, and refuses the form without a
+    // message when one is invalid. It skips disabled fields.
+    customInput.disabled = !isOther
   }
 }
 
@@ -271,14 +274,11 @@ async function restoreOptions(): Promise<void> {
       )
       if (!standardBrowsers.includes(browserName)) {
         browserSelect.value = 'other'
-        customInput.style.display = 'block'
         customInput.value = browserName
-        customInput.required = true
       } else {
         browserSelect.value = browserName
-        customInput.style.display = 'none'
-        customInput.required = false
       }
+      toggleCustomBrowserInput()
     }
 
     const hostname = await getHostname()

@@ -92,6 +92,7 @@ const MODULE_MAP = {
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
     '../capture-exclusions': './capture-exclusions.mjs',
+    '../urlInTitle': './title-format.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     // Passes the browser-reported title through; url-in-title.test.mjs
@@ -150,6 +151,13 @@ async function loadFixture() {
         await writeFile(
             join(dir, 'capture-exclusions.mjs'),
             transpile(exclusions, 'capture-exclusions.ts'),
+        )
+        await writeFile(
+            join(dir, 'title-format.mjs'),
+            transpile(
+                await readFile(join(SRC_DIR, '../urlInTitle.ts'), 'utf8'),
+                'urlInTitle.ts',
+            ),
         )
         for (const name of ['helpers', 'heartbeat', 'browserFork']) {
             const source = await readFile(

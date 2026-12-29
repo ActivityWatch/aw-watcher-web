@@ -112,6 +112,7 @@ const MODULE_MAP = {
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
     '../capture-exclusions': './capture-exclusions.mjs',
+    '../urlInTitle': './title-format.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
     './urlInTitle': './stub-url-in-title.mjs',
@@ -172,6 +173,13 @@ async function loadFixture() {
             join(dir, 'capture-exclusions.mjs'),
             rewriteImports(
                 transpile(exclusionsSource, 'capture-exclusions.ts'),
+            ),
+        )
+        await writeFile(
+            join(dir, 'title-format.mjs'),
+            transpile(
+                await readFile(join(SRC_DIR, '../urlInTitle.ts'), 'utf8'),
+                'urlInTitle.ts',
             ),
         )
         const load = (name) => import(pathToFileURL(join(dir, name)).href)

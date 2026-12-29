@@ -38,6 +38,7 @@ function startBackground({
     requireConsent,
     managed,
     beforePause,
+    titlesRestored,
 }) {
     const state = { enabled, consent, hostname: 'synthetic-host' }
     const listeners = []
@@ -100,6 +101,7 @@ function startBackground({
                 consentPages.push(tab)
             },
             onActivated: event('activated'),
+            onRemoved: event('removed'),
             onUpdated: event('updated'),
         },
         alarms: { create() {}, onAlarm: event('alarm') },
@@ -118,6 +120,7 @@ function startBackground({
         },
         './heartbeat': {
             heartbeatAlarmListener: () => collect('alarm'),
+            restoreTabTitles: () => titlesRestored,
             sendInitialHeartbeat: collect('initial'),
             tabActivatedListener: () => collect('activated'),
             tabUpdatedListener: () => collect('updated'),
@@ -205,6 +208,28 @@ for (const reason of ['install', 'update']) {
         )
     })
 }
+
+test('no tab event is handled before the tab titles are restored', async () => {
+    let restored
+    const titlesRestored = new Promise((resolve) => {
+        restored = resolve
+    })
+    const background = startBackground({ enabled: true, titlesRestored })
+    const events = Promise.all([
+        background.events.alarm({ name: 'heartbeat' }),
+        background.events.activated({ tabId: 1 }),
+        background.events.updated(1, { url: 'http://site.test/' }, {}),
+    ])
+    await flush()
+    assert.deepEqual(background.collectionCalls, [])
+    restored()
+    await events
+    await flush()
+    assert.deepEqual(
+        background.collectionCalls.map((call) => call.name).sort(),
+        ['activated', 'alarm', 'initial', 'updated'],
+    )
+})
 
 test('Firefox acceptance during the managed read is preserved', async () => {
     let resolveManaged

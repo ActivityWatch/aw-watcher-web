@@ -137,7 +137,8 @@ of them. With a path, any address that starts with the text matches:
 Blank lists preserve normal tracking. These rules apply before this extension logs or sends a matching tab's URL and title. The
 same rules apply to the optional referrer: a page on an excluded host or prefix
 is never recorded as the referrer of the next page, even with "strip URL path"
-on.
+on. A page that follows an excluded one without a page load, as in single-page
+apps, is recorded with the site's name as its title until it sets its own.
 
 Existing history is not deleted, desktop window watchers may still record the
 browser window title, and a previously recorded permitted event can retain its
@@ -149,7 +150,7 @@ a fresh heartbeat rather than extending the previous event across that gap.
 Window watchers such as [aw-watcher-window](https://github.com/ActivityWatch/aw-watcher-window) only see the browser's window title, which on most platforms doesn't include the URL. Enabling **Show URL in window title** in the extension settings adds the active page's URL to the window title, so they can categorize browser activity by site. It is off by default.
 
 - **Firefox** prepends `<url> - ` to the window title. The page and tab titles are not changed.
-- **Chromium browsers** have no API for the window title, so the extension appends ` - <url>` to the page title, which Chromium uses as the window title. This is also visible in the tab strip and history. It follows in-page navigation (`pushState`, `#fragment` changes). It can't change built-in pages (`chrome://`, the New Tab page, the Chrome Web Store, the PDF viewer), and has no effect on windows renamed with Chrome's "Name window". The URL is removed again before the title is recorded in the web watcher bucket.
+- **Chromium browsers** have no API for the window title, so the extension appends ` - <url>` to the page title, which Chromium uses as the window title. This is also visible in the tab strip and history. It follows in-page navigation (`pushState`, `#fragment` changes). It can't change built-in pages (`chrome://`, the New Tab page, the Chrome Web Store, the PDF viewer), and has no effect on windows renamed with Chrome's "Name window". The URL is removed again before the title is recorded in the web watcher bucket. If you turn off or remove the extension, open pages get their own title back within a few seconds; a background tab can take a minute.
 
 "Strip URL path" is a separate setting and does not apply here: with **Show URL in window title** on, the full address goes into the window title unless **Domain only** is on too. By default the full URL is shown, e.g. `https://example.com/docs?page=2`. Window titles can be read by other apps and appear when sharing your screen, so turn on **Domain only** to show just the domain instead, e.g. `example.com/`. The domain is followed by `/`, so a rule matching `example.com/` won't match `example.com-other.net`. For loopback hosts (`localhost`, `*.localhost`, `127.x.x.x`, `[::1]`) the port is included too, e.g. `localhost:3000/`, since local servers often differ only by port.
 

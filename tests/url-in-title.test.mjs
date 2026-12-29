@@ -31,6 +31,7 @@ function chromiumPage({
     const navigation = event()
     const messages = event()
     const pageShows = event()
+    const timers = new Set()
     // When set, storage reads wait until the test resolves them.
     let pendingReads = null
     const chrome = {
@@ -105,7 +106,7 @@ function chromiumPage({
         original: (snapshot = document.title, tabUrl = url) =>
             module.originalTitle(7, tabUrl, snapshot),
         // The content script reads its mode from storage before writing.
-        inject: async () => {
+        inject: async (globals = {}) => {
             loadModule(
                 'src/content/urlInTitle.ts',
                 {},
@@ -126,6 +127,12 @@ function chromiumPage({
                         observe() {}
                         disconnect() {}
                     },
+                    setInterval: (callback) => {
+                        timers.add(callback)
+                        return callback
+                    },
+                    clearInterval: (callback) => timers.delete(callback),
+                    ...globals,
                 },
                 (context) => {
                     page.context = context
@@ -139,6 +146,14 @@ function chromiumPage({
         orphan: () => {
             delete chrome.runtime.id
         },
+        // The reloaded extension injects a new copy, which gets a new runtime
+        // but finds the old copy's controller in the same isolated world.
+        reinject: async () => {
+            chrome.runtime = { ...chrome.runtime, id: 'test-extension' }
+            await page.inject({ __awUrlInTitle: page.controller() })
+        },
+        timers,
+        tick: () => [...timers].forEach((callback) => callback()),
         holdReads: () => {
             pendingReads = []
             return pendingReads
@@ -354,6 +369,7 @@ async function firefox({
                 { active: true, url: 'https://example.com/', incognito: false },
             ],
             onActivated: event(),
+            onRemoved: event(),
             onUpdated: event(),
         },
     }
@@ -722,4 +738,40 @@ test('a page restored from the back/forward cache keeps its suffix while the opt
     page.setEnabled(true)
     await page.pageShow()
     assert.equal(page.document.title, 'Report - example.com/')
+})
+
+test('an idle page drops its suffix after the extension is disabled or removed', async () => {
+    const page = chromiumPage({ title: 'Report', domainOnly: true })
+    await page.inject()
+    page.tick()
+    assert.equal(page.document.title, 'Report - example.com/')
+
+    page.orphan()
+    page.tick()
+    assert.equal(page.document.title, 'Report')
+    assert.equal(
+        page.document.documentElement.getAttribute('data-aw-watcher-web-title'),
+        null,
+    )
+    assert.equal(page.timers.size, 0)
+})
+
+test('in-page navigation after the extension is gone drops the suffix', async () => {
+    const page = chromiumPage({ title: 'Report', domainOnly: false })
+    await page.inject()
+    page.orphan()
+    await page.navigate('https://example.com/other')
+    assert.equal(page.document.title, 'Report')
+})
+
+test('the copy from before an extension reload does not undo the new one', async () => {
+    const page = chromiumPage({ title: 'Report', domainOnly: true })
+    await page.inject()
+    page.orphan()
+    await page.reinject()
+    assert.equal(page.document.title, 'Report - example.com/')
+
+    page.tick()
+    assert.equal(page.document.title, 'Report - example.com/')
+    assert.equal(page.timers.size, 1)
 })

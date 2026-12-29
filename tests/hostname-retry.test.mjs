@@ -91,6 +91,7 @@ async function startWorker({
                 addListener: (listener) => activatedListeners.push(listener),
             },
             onUpdated: noopEvent,
+            onRemoved: noopEvent,
         },
         alarms: { create() {}, onAlarm: noopEvent },
     }
@@ -135,13 +136,14 @@ async function startWorker({
             },
             '../storage': storage,
             '../capture-exclusions': loadSource('capture-exclusions.ts', {}),
+            '../urlInTitle': loadSource('urlInTitle.ts', {}),
             './urlInTitle': {
                 originalTitle: async (_id, _url, title) => title,
             },
             'deep-equal': (a, b) => JSON.stringify(a) === JSON.stringify(b),
             'punycode.js': {},
         },
-        { Date: ClockDate },
+        { Date: ClockDate, URL },
     )
     let hostnameAtHeartbeat
     loadSource(
@@ -154,6 +156,7 @@ async function startWorker({
             },
             './heartbeat': {
                 heartbeatAlarmListener() {},
+                async restoreTabTitles() {},
                 async sendInitialHeartbeat() {
                     // The real one reaches the bucket id through getBucketId().
                     await hostnameLookup

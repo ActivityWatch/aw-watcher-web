@@ -22,12 +22,14 @@ const globals = globalThis as typeof globalThis & {
 
 const chrome = (globalThis as any).chrome
 
+const ORPHAN_CHECK_MS = 2000
+
 function start(): Controller | undefined {
   if (chrome?.extension?.inIncognitoContext) return
   if (!location.hostname) return
   const root = document.documentElement
 
-  // After the extension reloads, scripts injected by the previous instance
+  // After the extension is reloaded, disabled or removed, scripts it injected
   // keep running but their runtime loses its id.
   const runtime = chrome?.runtime
   const isOrphaned = () => !runtime?.id
@@ -89,7 +91,7 @@ function start(): Controller | undefined {
   const apply = () => {
     if (stopped) return
     if (isOrphaned()) {
-      stopListening()
+      stop()
       return
     }
     if (domainOnly === undefined) return
@@ -195,7 +197,15 @@ function start(): Controller | undefined {
   }
   chrome?.storage?.onChanged?.addListener(onStorageChanged)
 
+  // Chromium tells a script nothing when its extension is disabled or removed,
+  // and an idle page runs none of the callbacks above. Look for it, or the URL
+  // stays in the title until the page is reloaded.
+  const orphanCheck = setInterval(() => {
+    if (isOrphaned()) stop()
+  }, ORPHAN_CHECK_MS)
+
   const stopListening = () => {
+    clearInterval(orphanCheck)
     observer.disconnect()
     navigation?.removeEventListener?.('currententrychange', apply)
     globalThis.removeEventListener?.('hashchange', apply)
@@ -226,5 +236,7 @@ function start(): Controller | undefined {
 // an earlier copy. Keep a live one; replace one orphaned by a reload.
 const existing = globals.__awUrlInTitle
 if (!existing || existing.isOrphaned()) {
+  // Stop the old copy first, so it can't undo what the new one writes.
+  existing?.stop()
   globals.__awUrlInTitle = start()
 }

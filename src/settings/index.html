@@ -34,7 +34,8 @@
           type="text"
           id="customBrowser"
           name="customBrowser"
-          pattern="[a-z]*"
+          pattern="[a-zA-Z]*"
+          title="Letters a to z only"
           placeholder="Custom browser name"
         />
       </div>
@@ -48,7 +49,8 @@
           type="text"
           id="hostname"
           name="hostname"
-          pattern="[a-zA-Z0-9_.\-]*"
+          pattern="[^\/\\?#%]*"
+          title="Any name without / \ ? # or %"
           placeholder="Asked from ActivityWatch"
         />
         <small>Leave blank to use the name ActivityWatch knows.</small>

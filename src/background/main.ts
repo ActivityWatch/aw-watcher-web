@@ -2,8 +2,10 @@ import browser from 'webextension-polyfill'
 import config from '../config'
 import {
   heartbeatAlarmListener,
+  restoreTabTitles,
   sendInitialHeartbeat,
   tabActivatedListener,
+  tabRemovedListener,
   tabUpdatedListener,
   windowFocusChangedListener,
 } from './heartbeat'
@@ -97,25 +99,32 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
   await hostnameReady
 })
 
+const titlesReady = restoreTabTitles(browser.storage.session)
+const ready = Promise.all([clientReady, consentReady, titlesReady])
+
 console.debug('Creating alarms and tab listeners')
 browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })
 browser.alarms.onAlarm.addListener(async (alarm) => {
-  await Promise.all([clientReady, consentReady])
+  await ready
   return heartbeatAlarmListener(client)(alarm)
 })
 browser.tabs.onActivated.addListener(async (activeInfo) => {
-  await Promise.all([clientReady, consentReady])
+  await ready
   return tabActivatedListener(client)(activeInfo)
 })
 browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  await Promise.all([clientReady, consentReady])
+  await ready
   return tabUpdatedListener(client)(tabId, changeInfo, tab)
+})
+browser.tabs.onRemoved.addListener(async (tabId) => {
+  await ready
+  tabRemovedListener(tabId)
 })
 // Firefox for Android has no windows API.
 browser.windows?.onFocusChanged.addListener(async (windowId) => {
-  await Promise.all([clientReady, consentReady])
+  await ready
   return windowFocusChangedListener(client)(windowId)
 })
 
@@ -123,7 +132,7 @@ console.debug('Setting up URL in window title')
 setupUrlInTitle()
 
 console.debug('Setting base url')
-Promise.all([clientReady, consentReady])
+ready
   .then(() => setBaseUrl(client.baseURL))
   .then(() =>
     console.debug('Waiting for enable before sending initial heartbeat'),

@@ -12,6 +12,7 @@ import {
   loadClientSettings,
   trackHostnameLookup,
 } from './client'
+import { trackTabCount } from './helpers'
 import { setupUrlInTitle } from './urlInTitle'
 import { getIsConsentRequired, installAction } from './consent'
 import {
@@ -97,6 +98,7 @@ browser.runtime.onInstalled.addListener(async ({ reason }) => {
 })
 
 console.debug('Creating alarms and tab listeners')
+trackTabCount()
 browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })

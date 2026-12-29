@@ -114,6 +114,8 @@ async function installAndSendInitialHeartbeat(getInfo) {
         tabs: {
             async create() {},
             onActivated: noopEvent,
+            onCreated: noopEvent,
+            onRemoved: noopEvent,
             onUpdated: noopEvent,
         },
         alarms: { create() {}, onAlarm: noopEvent },
@@ -156,6 +158,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
             tabUpdatedListener() {},
         },
         './client': client,
+        './helpers': { trackTabCount() {} },
         './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,

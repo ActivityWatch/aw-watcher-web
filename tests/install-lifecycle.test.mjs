@@ -100,6 +100,8 @@ function startBackground({
                 consentPages.push(tab)
             },
             onActivated: event('activated'),
+            onCreated: event('created'),
+            onRemoved: event('removed'),
             onUpdated: event('updated'),
         },
         alarms: { create() {}, onAlarm: event('alarm') },
@@ -130,6 +132,7 @@ function startBackground({
             },
             trackHostnameLookup: (lookup) => lookup,
         },
+        './helpers': { trackTabCount() {} },
         './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,

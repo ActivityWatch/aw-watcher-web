@@ -45,16 +45,18 @@ test('all tabs are asked for once, not for every heartbeat', async () => {
     assert.equal(state.queries, 1)
 })
 
-test('a tab that opens or closes while the first query runs is counted right', async () => {
+test('tabs that open or close while the first query runs are counted right', async () => {
     const { tabs, getTabCount } = setup(3)
     let answer
     tabs.query = () => new Promise((resolve) => (answer = resolve))
     const count = getTabCount()
     await tabs.onRemoved.emit(0)
+    // Two open and one closes, so that ignoring either changes the number.
     await tabs.onCreated.emit({ id: 3 })
-    // Taken before the browser noticed either.
+    await tabs.onCreated.emit({ id: 4 })
+    // Taken before the browser noticed any of it.
     answer([{ id: 0 }, { id: 1 }, { id: 2 }])
-    assert.equal(await count, 3)
+    assert.equal(await count, 4)
 })
 
 test('a tab that was announced and is in the answer counts once', async () => {

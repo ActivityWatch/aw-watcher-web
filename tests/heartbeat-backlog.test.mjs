@@ -21,6 +21,7 @@ const SRC_DIR = fileURLToPath(new URL('../src/background/', import.meta.url))
 const require = createRequire(import.meta.url)
 
 const STUB_BROWSER = `
+import { event } from '${new URL('./load-module.mjs', import.meta.url).href}'
 export const state = { tabs: [], activeTabId: undefined }
 const browser = {
   tabs: {
@@ -33,6 +34,9 @@ const browser = {
       query.active
         ? state.tabs.filter((t) => t.id === state.activeTabId)
         : [...state.tabs],
+    onCreated: event(),
+    onRemoved: event(),
+    onReplaced: event(),
   },
   runtime: { getURL: (path) => path },
   notifications: { create: () => {} },
@@ -321,7 +325,12 @@ test('a backlogged tab activation carries the tab as it was when activated', asy
     assert.equal(atT1[0].data.title, 'B')
 })
 
-test('a backlogged tab update carries the tab count from event time', async () => {
+test('a backlogged tab update carries the tab count from event time', async (t) => {
+    // Its own copy, because following the tabs can't be switched off again.
+    const { cleanup, heartbeat, helpers, browser, client } = await loadFixture()
+    t.after(cleanup)
+    helpers.trackTabCount()
+
     const T0 = Date.parse('2026-01-01T00:00:00Z')
     mock.timers.enable({ apis: ['Date'], now: T0 })
 
@@ -355,9 +364,10 @@ test('a backlogged tab update carries the tab count from event time', async () =
     await tick()
 
     // A new tab opens after the update; the queued heartbeat must keep the old count.
-    browser.state.tabs.push(
-        makeTab({ id: 3, url: 'https://c.test/', title: 'C' }),
-    )
+    const c = makeTab({ id: 3, url: 'https://c.test/', title: 'C' })
+    browser.state.tabs.push(c)
+    await browser.default.tabs.onCreated.emit(c)
+    assert.equal(await helpers.getTabCount(), 3)
 
     gate.resolve()
     await Promise.all([alarm, updated])

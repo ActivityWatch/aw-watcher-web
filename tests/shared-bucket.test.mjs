@@ -310,15 +310,27 @@ test('a setting that changes the recorded page is not another profile', async (t
     assert.deepEqual(a.stub.notifications, [])
 })
 
+test('an alarm that comes 30 seconds late leaves no gap', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/film'])
+    const [a] = profiles
+    await a.alarm({ name: 'heartbeat' })
+    for (let i = 0; i < 5; i++) {
+        t.mock.timers.tick(90_000)
+        await a.alarm({ name: 'heartbeat' })
+    }
+    assert.equal(server.events.length, 1)
+    assert.equal(server.events[0].duration, 450)
+})
+
 test('a slow server is not another profile', async (t) => {
     const { server, profiles } = await open(t, ['https://a.test/'])
     const [a] = profiles
     server.answersAfter = 15_000
-    // 85 s from one heartbeat to the next, but only 70 s after the answer. The
-    // server allows 80 s, so each one rightly starts a new event.
+    // 105 s from one heartbeat to the next, but only 90 s after the answer. The
+    // server allows 100 s, so each one rightly starts a new event.
     for (let i = 0; i < 5; i++) {
         await a.alarm({ name: 'heartbeat' })
-        t.mock.timers.tick(70_000)
+        t.mock.timers.tick(90_000)
     }
     assert.equal(server.events.length, 5)
     assert.equal(await a.warns(), false)
@@ -503,6 +515,21 @@ test('focus lost long after the last heartbeat records nothing', async (t) => {
     await pass(50)
     await use(null, 10)
     assert.deepEqual(recorded(), [['https://a.test/', 110]])
+})
+
+test('an alarm that comes 30 seconds late leaves no gap in the focused profile', async (t) => {
+    const { profiles, use, pass, recorded } = await openFocused(t, [
+        'https://a.test/film',
+    ])
+    const [a] = profiles
+    await use(a, 5)
+    for (let i = 0; i < 3; i++) {
+        await pass(85)
+        a.alarm({ name: 'heartbeat' })
+        await pass(5)
+    }
+    await use(null, 10)
+    assert.deepEqual(recorded(), [['https://a.test/film', 275]])
 })
 
 test('quick changes between windows do not hold a profile back', async (t) => {

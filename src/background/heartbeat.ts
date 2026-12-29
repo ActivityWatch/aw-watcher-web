@@ -27,6 +27,12 @@ import { CaptureExclusions, isCaptureExcluded } from '../capture-exclusions'
 import * as punycode from 'punycode.js'
 import { originalTitle } from './urlInTitle'
 
+// How far apart two heartbeats of the same page may be and still make one event;
+// the time between two that are further apart is not recorded. Chromium 120 to
+// 152 can hold the alarm back for up to 30 seconds, after an alarm of any other
+// installed extension, so allow for that and 10 seconds to spare (#185).
+const MERGE_WINDOW_IN_SECONDS = config.heartbeat.intervalInSeconds + 40
+
 function decodeURL(url: string): string {
   try {
     const parsed = new URL(url)
@@ -206,7 +212,7 @@ async function closePreviousEvent(
     await getBucketId(),
     end,
     previousData,
-    config.heartbeat.intervalInSeconds + 20,
+    MERGE_WINDOW_IN_SECONDS,
   )
 }
 
@@ -232,7 +238,7 @@ async function getPreviousData(now: Date) {
   if (!data || !browser.windows || !(await getTrackOnlyWhenFocused()))
     return data
   const age = now.getTime() - ((await getHeartbeatTime()) ?? 0)
-  return age > (config.heartbeat.intervalInSeconds + 20) * 1000 ? null : data
+  return age > MERGE_WINDOW_IN_SECONDS * 1000 ? null : data
 }
 
 // Returns whether the tab's data was handed to sendHeartbeat.
@@ -345,7 +351,7 @@ async function heartbeat(
       await getBucketId(),
       new Date(now.getTime() - 1),
       previousData,
-      config.heartbeat.intervalInSeconds + 20,
+      MERGE_WINDOW_IN_SECONDS,
       deepEqual(storedData, previousData),
     )
   }
@@ -357,9 +363,7 @@ async function heartbeat(
     await getBucketId(),
     now,
     data,
-    previousData === null || previousExcluded
-      ? 0
-      : config.heartbeat.intervalInSeconds + 20,
+    previousData === null || previousExcluded ? 0 : MERGE_WINDOW_IN_SECONDS,
     deepEqual(storedData, data),
   )
   await setHeartbeatData(data, now)

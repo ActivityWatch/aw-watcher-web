@@ -107,8 +107,26 @@ type Enabled = boolean
 export const waitForEnabled = () => waitForKey('enabled', true)
 export const getEnabled = (): Promise<Enabled> =>
   browser.storage.local.get('enabled').then((_) => Boolean(_.enabled))
-export const setEnabled = (enabled: Enabled) =>
-  browser.storage.local.set({ enabled })
+// The times of the last pauses, kept so that a heartbeat held up by a slow server
+// can tell whether any of them lies between it and a later sample (#342).
+const PAUSES_KEPT = 20
+// One at a time, in the order asked: a pause reads the stored pauses before it
+// writes, and a resume sent meanwhile must not be overtaken by it.
+let enabledWrites: Promise<unknown> = Promise.resolve()
+export const setEnabled = (enabled: Enabled): Promise<void> => {
+  const write = enabledWrites.then(async () => {
+    if (enabled) return browser.storage.local.set({ enabled })
+    const { pauses } = await browser.storage.local.get('pauses')
+    return browser.storage.local.set({
+      enabled,
+      pauses: [...(Array.isArray(pauses) ? pauses : []), Date.now()].slice(
+        -PAUSES_KEPT,
+      ),
+    })
+  })
+  enabledWrites = write.catch(() => undefined)
+  return write
+}
 
 export const getShowDomainTime = (): Promise<boolean> =>
   browser.storage.local
@@ -148,12 +166,37 @@ export const watchCaptureExclusions = (cb: () => void | Promise<void>) =>
   watchKey('captureExclusions', cb)
 
 type HeartbeatData = IEvent['data']
-export const getHeartbeatData = (): Promise<HeartbeatData | null | undefined> =>
+// Null for a page from before a pause that came before `at`, the time of the
+// sample asking: the sample would otherwise extend that page's event over a
+// short pause, and record time the user asked not to (#342). A sample taken
+// before the pause may still extend it. Checked here because a slow heartbeat
+// can be stored after the pause.
+export const getHeartbeatData = (
+  at: Date,
+): Promise<HeartbeatData | null | undefined> =>
   browser.storage.local
-    .get('heartbeatData')
-    .then((_) => _.heartbeatData as HeartbeatData | null | undefined)
-export const setHeartbeatData = (heartbeatData: HeartbeatData | null) =>
-  browser.storage.local.set({ heartbeatData })
+    .get(['heartbeatData', 'heartbeatAt', 'pauses'])
+    .then(({ heartbeatData, heartbeatAt, pauses }) =>
+      // A pause in the future, if the clock was set back since, does not
+      // separate them.
+      Array.isArray(pauses) &&
+      pauses.some(
+        (pause) =>
+          typeof pause === 'number' &&
+          pause <= at.getTime() &&
+          !(Number(heartbeatAt) > pause),
+      )
+        ? null
+        : (heartbeatData as HeartbeatData | null | undefined),
+    )
+export const setHeartbeatData = (
+  heartbeatData: HeartbeatData | null,
+  at?: Date,
+) =>
+  browser.storage.local.set({
+    heartbeatData,
+    heartbeatAt: at?.getTime() ?? null,
+  })
 
 type BrowserName = string
 type StorageData = { [key: string]: any }

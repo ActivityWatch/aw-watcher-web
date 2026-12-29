@@ -111,7 +111,7 @@ test('the background script follows the tabs from the start', async () => {
                 onStartup: quiet,
             },
             storage: { managed: { get: nothing } },
-            tabs: { onActivated: quiet, onUpdated: quiet },
+            tabs: { onActivated: quiet, onRemoved: quiet, onUpdated: quiet },
             alarms: { create() {}, onAlarm: quiet },
         },
         '../config': { heartbeat: { alarmName: 'h', intervalInSeconds: 60 } },

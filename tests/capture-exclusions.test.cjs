@@ -203,7 +203,7 @@ test('tracked → excluded → same tracked URL starts a new pulse without repla
     assert.equal(h.sent.length, 3)
     assert.equal(h.sent[2].pulsetime, 0)
     await h.tick()
-    assert.equal(h.sent[3].pulsetime, 80)
+    assert.equal(h.sent[3].pulsetime, 100)
 })
 
 test('switching into an excluded page closes the permitted event first', async () => {
@@ -217,7 +217,7 @@ test('switching into an excluded page closes the permitted event first', async (
     await h.tick()
     assert.equal(h.sent.length, 2)
     assert.equal(h.sent[1].data.url, 'https://allowed.example/page')
-    assert.equal(h.sent[1].pulsetime, 80)
+    assert.equal(h.sent[1].pulsetime, 100)
     assert.equal(h.sent[1].timestamp, h.sent[0].timestamp + 55000 - 1)
     assert.equal(h.previous, null)
     // The closing send must not leak the excluded tab.

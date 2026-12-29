@@ -1,4 +1,5 @@
 import browser from 'webextension-polyfill'
+import { applyI18n, t } from '../i18n'
 import {
   getApiKey,
   getBrowserName,
@@ -76,7 +77,9 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const serverPortText = serverPortInput?.value?.trim() ?? ''
   const serverPort = parseServerPort(serverPortText)
   if (serverPortText && serverPort === undefined) {
-    serverPortInput?.setCustomValidity('Enter a port between 1 and 65535')
+    serverPortInput?.setCustomValidity(
+      t('settingsServerPortInvalid', 'Enter a port between 1 and 65535'),
+    )
     serverPortInput?.reportValidity()
     return
   }
@@ -102,7 +105,7 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const button = form.querySelector<HTMLButtonElement>('button')
   if (!button) return
 
-  button.textContent = 'Saving...'
+  button.textContent = t('settingsSavingButton', 'Saving...')
   button.classList.remove('accept')
 
   const hostnameLines = parseExclusionLines(
@@ -121,13 +124,14 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     // Refuse to save rather than store rules that can never match: the user
     // would otherwise believe the site is excluded while it keeps being sent.
     if (exclusionWarning) {
-      exclusionWarning.textContent =
-        `Not saved — these hostname lines are not bare hosts: ` +
-        `${invalidHostnames.join(', ')}. Use a hostname like example.com ` +
-        `(optionally prefixed with *. for subdomains).`
+      exclusionWarning.textContent = t(
+        'settingsInvalidHostnamesWarning',
+        'Not saved — these hostname lines are not bare hosts: $1. Use a hostname like example.com (optionally prefixed with *. for subdomains).',
+        invalidHostnames.join(', '),
+      )
       exclusionWarning.hidden = false
     }
-    button.textContent = 'Fix hostnames'
+    button.textContent = t('settingsFixHostnamesButton', 'Fix hostnames')
     button.classList.add('error')
     return
   }
@@ -146,13 +150,14 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     // user would otherwise believe the page is excluded while it keeps being
     // sent.
     if (exclusionWarning) {
-      exclusionWarning.textContent =
-        `Not saved — these URL-prefix lines are not full URLs: ` +
-        `${invalidPrefixes.join(', ')}. Include the scheme, like ` +
-        `https://example.com/private/ or chrome://newtab/.`
+      exclusionWarning.textContent = t(
+        'settingsInvalidPrefixesWarning',
+        'Not saved — these URL-prefix lines are not full URLs: $1. Include the scheme, like https://example.com/private/ or chrome://newtab/.',
+        invalidPrefixes.join(', '),
+      )
       exclusionWarning.hidden = false
     }
-    button.textContent = 'Fix URL prefixes'
+    button.textContent = t('settingsFixPrefixesButton', 'Fix URL prefixes')
     button.classList.add('error')
     return
   }
@@ -212,11 +217,11 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     await setUrlInTitleDomainOnly(urlInTitleDomainOnly)
     await setUrlInTitle(urlInTitle)
     await reloadExtension()
-    button.textContent = 'Save'
+    button.textContent = t('settingsSaveButton', 'Save')
     button.classList.add('accept')
   } catch (error) {
     console.error('Failed to save options:', error)
-    button.textContent = 'Error'
+    button.textContent = t('settingsSaveErrorButton', 'Error')
     button.classList.add('error')
   }
 }
@@ -355,8 +360,10 @@ async function updateApiKeyHintForPlatform(): Promise<void> {
   try {
     const platform = await browser.runtime.getPlatformInfo()
     if (platform.os === 'android') {
-      hint.textContent =
-        'Found in ActivityWatch for Android under Misc > API Authentication'
+      hint.textContent = t(
+        'settingsApiKeyHelpAndroid',
+        'Found in ActivityWatch for Android under Misc > API Authentication',
+      )
     }
   } catch (error) {
     console.error('Failed to read platform info:', error)
@@ -379,7 +386,10 @@ async function initializeOptions(): Promise<void> {
   } catch (error) {
     console.error('Failed to initialize options:', error)
     if (button) {
-      button.textContent = 'Error loading settings'
+      button.textContent = t(
+        'settingsLoadErrorButton',
+        'Error loading settings',
+      )
       button.classList.add('error')
     }
   }
@@ -412,6 +422,7 @@ function hideUnsupportedOptions(): void {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  applyI18n(document)
   hideUnsupportedOptions()
   void initializeOptions()
   toggleCustomBrowserInput()

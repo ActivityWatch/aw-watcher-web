@@ -40,6 +40,7 @@ export default {
 await writeFile(join(dir, 'config.mjs'), 'export default {}\n')
 await mkdir(join(dir, 'background'))
 for (const file of [
+    'i18n',
     'storage',
     'background/browserFork',
     'background/client',

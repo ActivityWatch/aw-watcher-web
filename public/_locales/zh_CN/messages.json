@@ -1,0 +1,290 @@
+{
+    "extensionDescription": {
+        "message": "使用 ActivityWatch 记录当前标签页及你的浏览器活动。"
+    },
+    "consentTitle": {
+        "message": "ActivityWatch 隐私同意书"
+    },
+    "consentHeading": {
+        "message": "隐私声明"
+    },
+    "consentSubheading": {
+        "message": "及你的授权同意"
+    },
+    "consentBody1": {
+        "message": "此扩展会记录当前活动标签页的打开时间、标题和网址（URL）、是否正在播放声音、是否处于隐私窗口，以及已打开的标签页数量。同时也会保存你的浏览器名称、计算机名称，以及你在设置中填写的配置文件名称（如有）。"
+    },
+    "consentBody2": {
+        "message": "仅当你在设置中开启“来源页面（Referrer）”时，才会额外记录你跳转前的来源页面网址。"
+    },
+    "consentBody3": {
+        "message": "这些信息仅保存在你本地安装的 ActivityWatch 实例中（此扩展需要本地 ActivityWatch 才能正常工作），绝不会发送到本机以外的任何地方。"
+    },
+    "consentBody4": {
+        "message": "根据 Mozilla 政策，即使数据仅保存在本地，我们在开始收集这些信息前也必须征得你的同意。"
+    },
+    "consentBody5": {
+        "message": "这是此扩展的核心功能。如果你不同意，唯一的选择是将其卸载。"
+    },
+    "consentRefuseButton": {
+        "message": "移除 ActivityWatch 扩展"
+    },
+    "consentAcceptButton": {
+        "message": "同意本地离线数据收集"
+    },
+    "popupTitle": {
+        "message": "ActivityWatch 状态弹窗"
+    },
+    "popupTestingNotice": {
+        "message": "扩展正在测试模式下运行"
+    },
+    "popupOpenWebUi": {
+        "message": "打开网页界面"
+    },
+    "popupVisitForum": {
+        "message": "访问论坛"
+    },
+    "popupSettingsTitle": {
+        "message": "设置"
+    },
+    "popupSharedBucketWarningTitle": {
+        "message": "你的浏览器使用时长未被统计。"
+    },
+    "popupSharedBucketWarningEnabledLabel": {
+        "message": "已启用"
+    },
+    "popupSharedBucketWarning": {
+        "message": "$1 另一个已打开的浏览器或配置文件正在向同一位置写入记录，而 ActivityWatch 只能跟踪其中一个。请在不需要的那一个中打开此弹窗，并取消勾选$2。"
+    },
+    "popupDomainTimeLoading": {
+        "message": "今日在 $1：加载中…"
+    },
+    "popupDomainTimeTooltip": {
+        "message": "此浏览器位于前台且打开该网站、且你未处于离开状态的总时长（与网页界面统计方式一致），在打开弹窗时更新。"
+    },
+    "popupDomainTimeValue": {
+        "message": "今日在 $1：$2"
+    },
+    "popupDomainTimeDenied": {
+        "message": "无法获取今日时长——服务器拒绝了查询请求（请检查设置）。"
+    },
+    "popupDomainTimeUnavailable": {
+        "message": "无法获取今日时长——请检查 ActivityWatch 服务是否正在运行。"
+    },
+    "popupLabelEnabled": {
+        "message": "已启用："
+    },
+    "popupConsentButton": {
+        "message": "同意隐私声明"
+    },
+    "popupLabelConnected": {
+        "message": "连接状态："
+    },
+    "popupLabelLastSync": {
+        "message": "上次同步："
+    },
+    "popupLabelBrowser": {
+        "message": "浏览器："
+    },
+    "popupLabelHostname": {
+        "message": "主机名："
+    },
+    "popupLabelProfile": {
+        "message": "配置文件："
+    },
+    "popupLastSyncNever": {
+        "message": "从未"
+    },
+    "popupValueUnknown": {
+        "message": "未知"
+    },
+    "popupValueDefault": {
+        "message": "默认"
+    },
+    "popupSupportLink": {
+        "message": "支持它 ❤️"
+    },
+    "popupSupportDismissTitle": {
+        "message": "关闭"
+    },
+    "popupSupportDismissAriaLabel": {
+        "message": "关闭支持提示"
+    },
+    "popupSupportNudge": {
+        "message": "ActivityWatch 由社区资助维护——$1 $2"
+    },
+    "popupReportBugsLink": {
+        "message": "此处"
+    },
+    "popupReportBugs": {
+        "message": "如果你发现此监听器的任何问题，请在$1反馈。"
+    },
+    "connectionHintConsentPending": {
+        "message": "尚未开始记录：扩展正在等待你的同意。请点击上方的“同意隐私声明”。"
+    },
+    "connectionHintServerAt": {
+        "message": "ActivityWatch（$1）"
+    },
+    "connectionHintServerDefault": {
+        "message": "ActivityWatch"
+    },
+    "connectionHintNoAnswer": {
+        "message": "尚未收到 $1 的响应。ActivityWatch 是否正在此电脑上运行？"
+    },
+    "connectionHintCantReach": {
+        "message": "无法连接到 $1。ActivityWatch 是否正在此电脑上运行？"
+    },
+    "connectionHintRefused403": {
+        "message": "$1 拒绝了此扩展的请求（HTTP 403）。服务端默认仅允许商店版扩展连接；如使用其他构建版本，请在服务端的 config.toml 中将该扩展的来源添加到 cors_regex。"
+    },
+    "connectionHintUnauthorized401": {
+        "message": "$1 需要 API 密钥（HTTP 401）。请在设置（⚙）中填写。"
+    },
+    "connectionHintOtherStatus": {
+        "message": "$1 返回了 HTTP $2。"
+    },
+    "settingsTitle": {
+        "message": "ActivityWatch 设置"
+    },
+    "settingsBrowserLabel": {
+        "message": "浏览器："
+    },
+    "settingsBrowserOther": {
+        "message": "其他…"
+    },
+    "settingsCustomBrowserPlaceholder": {
+        "message": "自定义浏览器名称"
+    },
+    "settingsHostnameLabel": {
+        "message": "主机名："
+    },
+    "settingsHostnamePlaceholder": {
+        "message": "自动向 ActivityWatch 获取"
+    },
+    "settingsHostnameHelp": {
+        "message": "留空以使用 ActivityWatch 识别到的主机名。"
+    },
+    "settingsProfileNameLabel": {
+        "message": "配置文件名称："
+    },
+    "settingsProfileNamePlaceholder": {
+        "message": "可选，例如“工作”（用于区分多个浏览器配置文件）"
+    },
+    "settingsProfileNameHelp": {
+        "message": "将作为 $1 添加到事件中。留空表示使用默认配置文件。"
+    },
+    "settingsServerPortLabel": {
+        "message": "服务端口："
+    },
+    "settingsServerPortHelp": {
+        "message": "本地 ActivityWatch 服务的端口号（固定监听 $1）。留空将使用默认端口 5600；当多人共用同一台设备且各自运行独立服务时可在此修改。"
+    },
+    "settingsServerPortInvalid": {
+        "message": "请输入 1 到 65535 之间的端口号"
+    },
+    "settingsReferrerLabel": {
+        "message": "来源页面（Referrer）："
+    },
+    "settingsReferrerHelp": {
+        "message": "在事件中以 $1 记录页面的来源网址。默认关闭；启用时会请求读取页面来源所需的权限。"
+    },
+    "settingsApiKeyLabel": {
+        "message": "API 密钥："
+    },
+    "settingsApiKeyPlaceholder": {
+        "message": "如未启用认证请留空"
+    },
+    "settingsApiKeyHelpDesktop": {
+        "message": "可在 $1 中的 $2 下找到"
+    },
+    "settingsApiKeyHelpAndroid": {
+        "message": "可在 ActivityWatch Android 版的“其他 > API 认证”中找到"
+    },
+    "settingsEventDataSummary": {
+        "message": "事件数据"
+    },
+    "settingsStripUrlPathLabel": {
+        "message": "移除 URL 路径："
+    },
+    "settingsStripUrlPathHelp": {
+        "message": "仅保存 $1 而不保存完整网址。仍会保留页面标题，但不会在缺少标题时用完整网址替代。"
+    },
+    "settingsExclusionsLegend": {
+        "message": "采集排除规则（可选）"
+    },
+    "settingsExclusionsIntro1": {
+        "message": "匹配的标签页不会被此扩展记录。两个列表都留空表示记录所有标签页。"
+    },
+    "settingsExclusionsIntro2": {
+        "message": "不会删除已有历史记录。桌面窗口监听器仍可能记录浏览器窗口标题。此前已记录的事件可能保留正常的心跳尾段（最长 100 秒）。"
+    },
+    "settingsExcludedHostnamesLabel": {
+        "message": "主机名，每行一个（以 $1 开头可包含子域名；端口号或 $2 前缀会被自动忽略）："
+    },
+    "settingsExcludedUrlPrefixesLabel": {
+        "message": "网址前缀，每行一个（非通配符/正则；同样适用浏览器 URL 规范化；路径区分大小写）。不含路径时仅覆盖该站点及端口；含路径时覆盖所有以此开头的网址："
+    },
+    "settingsInvalidHostnamesWarning": {
+        "message": "未保存——以下主机名规则格式不正确：$1。请使用类似 example.com 的纯主机名（可选以 *. 开头以包含子域名）。"
+    },
+    "settingsFixHostnamesButton": {
+        "message": "请修正主机名"
+    },
+    "settingsInvalidPrefixesWarning": {
+        "message": "未保存——以下网址前缀不是完整 URL：$1。请包含协议头，例如 https://example.com/private/ 或 chrome://newtab/。"
+    },
+    "settingsFixPrefixesButton": {
+        "message": "请修正网址前缀"
+    },
+    "settingsUrlInTitleLabel": {
+        "message": "在窗口标题中显示网址"
+    },
+    "settingsUrlInTitleHelp": {
+        "message": "允许 $1 等桌面窗口监听器识别你当前正在浏览的页面。窗口标题可被其他应用读取且在屏幕共享时可见，完整网址可能暴露查询参数。在 Chromium 浏览器中这也会修改标签页标题。开启此项后，即使已开启“移除 URL 路径”，窗口标题中仍会显示完整网址（除非同时开启“仅显示域名”）。"
+    },
+    "settingsDomainOnlyLabel": {
+        "message": "仅显示域名"
+    },
+    "settingsDomainOnlyHelp": {
+        "message": "仅显示域名（例如 $1，$2 会保留端口号），而不显示完整网址。"
+    },
+    "settingsShowDomainTimeLabel": {
+        "message": "在弹窗中显示当前网站的今日使用时长"
+    },
+    "settingsShowDomainTimeHelp": {
+        "message": "统计自本地午夜以来，此浏览器窗口位于前台、打开该网站且你未处于离开状态的总时长（与网页界面口径一致）。需要桌面窗口与 AFK 监听器配合，且会汇总共享同一浏览器与主机名的所有配置文件。仅在打开弹窗时查询，默认关闭。"
+    },
+    "settingsSaveButton": {
+        "message": "保存"
+    },
+    "settingsSavingButton": {
+        "message": "保存中…"
+    },
+    "settingsSaveErrorButton": {
+        "message": "保存失败"
+    },
+    "settingsLoadErrorButton": {
+        "message": "加载设置失败"
+    },
+    "notificationSharedBucketTitle": {
+        "message": "浏览器使用时长未被记录"
+    },
+    "notificationSharedBucketMessage": {
+        "message": "有两个浏览器或配置文件正在向同一位置写入记录，导致 ActivityWatch 两者都无法统计。请点击 ActivityWatch 扩展图标查看处理方法。"
+    },
+    "notificationReconnectedTitle": {
+        "message": "已重新连接"
+    },
+    "notificationReconnectedMessage": {
+        "message": "已重新连接到 ActivityWatch 服务"
+    },
+    "notificationSendFailedTitle": {
+        "message": "无法向服务发送事件"
+    },
+    "notificationSendRefusedMessage": {
+        "message": "ActivityWatch 拒绝了此扩展的请求。请点击 ActivityWatch 扩展图标查看处理方法。"
+    },
+    "notificationSendEnsureRunningMessage": {
+        "message": "请确保 ActivityWatch 正在运行"
+    }
+}

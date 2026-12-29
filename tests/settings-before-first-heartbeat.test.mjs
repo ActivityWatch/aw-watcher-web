@@ -140,6 +140,7 @@ async function openAndSaveSettings(
         'settings/main.ts',
         {
             'webextension-polyfill': browser,
+            '../i18n': load('i18n.ts', {}),
             '../storage': storage,
             '../background/helpers': helpers,
             '../background/serverUrl': load('background/serverUrl.ts', {}),

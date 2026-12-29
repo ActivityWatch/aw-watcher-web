@@ -1,0 +1,290 @@
+{
+    "extensionDescription": {
+        "message": "Log the current tab and your browser activity with ActivityWatch."
+    },
+    "consentTitle": {
+        "message": "ActivityWatch Consent Dialog"
+    },
+    "consentHeading": {
+        "message": "Privacy Notice"
+    },
+    "consentSubheading": {
+        "message": "and your consent"
+    },
+    "consentBody1": {
+        "message": "This extension records when the active tab was open, its title and address (URL), whether it plays sound, whether it is in a private window, and how many tabs are open. It also stores the name of your browser and of your computer, and a profile name if you enter one in the settings."
+    },
+    "consentBody2": {
+        "message": "Only if you turn on \"Referrer\" in the settings, it also records the address of the page you came from."
+    },
+    "consentBody3": {
+        "message": "It stores this information in your locally installed ActivityWatch instance, which is required for this extension to work. It is never sent anywhere other than to the local device."
+    },
+    "consentBody4": {
+        "message": "Mozilla policy requires us to ask for your consent before we can collect this information, even if it is only stored locally."
+    },
+    "consentBody5": {
+        "message": "This is the core functionality of this extension. If you do not agree, your only option is to uninstall it."
+    },
+    "consentRefuseButton": {
+        "message": "Remove ActivityWatch extension"
+    },
+    "consentAcceptButton": {
+        "message": "Consent to offline data collection"
+    },
+    "popupTitle": {
+        "message": "ActivityWatch Popup"
+    },
+    "popupTestingNotice": {
+        "message": "Extension is running in testing mode"
+    },
+    "popupOpenWebUi": {
+        "message": "Open web UI"
+    },
+    "popupVisitForum": {
+        "message": "Visit forum"
+    },
+    "popupSettingsTitle": {
+        "message": "Settings"
+    },
+    "popupSharedBucketWarningTitle": {
+        "message": "Your browser time is not being counted."
+    },
+    "popupSharedBucketWarningEnabledLabel": {
+        "message": "Enabled"
+    },
+    "popupSharedBucketWarning": {
+        "message": "$1 Another open browser or profile records to the same place, and ActivityWatch can only follow one of them. Open this popup in the one you need less and untick $2 there."
+    },
+    "popupDomainTimeLoading": {
+        "message": "Today on $1: loading…"
+    },
+    "popupDomainTimeTooltip": {
+        "message": "Time this browser was in front with this site open, while you were not away, as the web UI counts it. Updated when the popup opens."
+    },
+    "popupDomainTimeValue": {
+        "message": "Today on $1: $2"
+    },
+    "popupDomainTimeDenied": {
+        "message": "Time today unavailable — server denied query access (see settings)."
+    },
+    "popupDomainTimeUnavailable": {
+        "message": "Time today unavailable — check the ActivityWatch server."
+    },
+    "popupLabelEnabled": {
+        "message": "Enabled:"
+    },
+    "popupConsentButton": {
+        "message": "Consent to Privacy Notice"
+    },
+    "popupLabelConnected": {
+        "message": "Connected:"
+    },
+    "popupLabelLastSync": {
+        "message": "Last sync:"
+    },
+    "popupLabelBrowser": {
+        "message": "Browser:"
+    },
+    "popupLabelHostname": {
+        "message": "Hostname:"
+    },
+    "popupLabelProfile": {
+        "message": "Profile:"
+    },
+    "popupLastSyncNever": {
+        "message": "never"
+    },
+    "popupValueUnknown": {
+        "message": "unknown"
+    },
+    "popupValueDefault": {
+        "message": "default"
+    },
+    "popupSupportLink": {
+        "message": "support it ❤️"
+    },
+    "popupSupportDismissTitle": {
+        "message": "Dismiss"
+    },
+    "popupSupportDismissAriaLabel": {
+        "message": "Dismiss support message"
+    },
+    "popupSupportNudge": {
+        "message": "ActivityWatch is community-funded — $1 $2"
+    },
+    "popupReportBugsLink": {
+        "message": "here"
+    },
+    "popupReportBugs": {
+        "message": "If you find any bugs with this watcher, please report them $1."
+    },
+    "connectionHintConsentPending": {
+        "message": "Nothing is recorded yet: the extension is waiting for your consent. Use \"Consent to Privacy Notice\" above."
+    },
+    "connectionHintServerAt": {
+        "message": "ActivityWatch at $1"
+    },
+    "connectionHintServerDefault": {
+        "message": "ActivityWatch"
+    },
+    "connectionHintNoAnswer": {
+        "message": "No answer yet from $1. Is ActivityWatch running on this computer?"
+    },
+    "connectionHintCantReach": {
+        "message": "Can't reach $1. Is ActivityWatch running on this computer?"
+    },
+    "connectionHintRefused403": {
+        "message": "$1 refused this extension (HTTP 403). The server only allows the store version by default; for another build, add the extension's origin to cors_regex in the server's config.toml."
+    },
+    "connectionHintUnauthorized401": {
+        "message": "$1 wants an API key (HTTP 401). Set it in the settings (⚙)."
+    },
+    "connectionHintOtherStatus": {
+        "message": "$1 answered HTTP $2."
+    },
+    "settingsTitle": {
+        "message": "ActivityWatch settings"
+    },
+    "settingsBrowserLabel": {
+        "message": "Browser:"
+    },
+    "settingsBrowserOther": {
+        "message": "Other..."
+    },
+    "settingsCustomBrowserPlaceholder": {
+        "message": "Custom browser name"
+    },
+    "settingsHostnameLabel": {
+        "message": "Hostname:"
+    },
+    "settingsHostnamePlaceholder": {
+        "message": "Asked from ActivityWatch"
+    },
+    "settingsHostnameHelp": {
+        "message": "Leave blank to use the name ActivityWatch knows."
+    },
+    "settingsProfileNameLabel": {
+        "message": "Profile name:"
+    },
+    "settingsProfileNamePlaceholder": {
+        "message": "Optional, e.g. Work (to tell browser profiles apart)"
+    },
+    "settingsProfileNameHelp": {
+        "message": "Added to events as $1. Leave blank for the default profile."
+    },
+    "settingsServerPortLabel": {
+        "message": "Server port:"
+    },
+    "settingsServerPortHelp": {
+        "message": "Port of your local ActivityWatch server (always on $1). Leave blank for the default 5600; set it when each user on a shared machine runs their own server."
+    },
+    "settingsServerPortInvalid": {
+        "message": "Enter a port between 1 and 65535"
+    },
+    "settingsReferrerLabel": {
+        "message": "Referrer:"
+    },
+    "settingsReferrerHelp": {
+        "message": "Include the page's referrer in events as $1. Off by default; enabling it asks for permission to read it from pages."
+    },
+    "settingsApiKeyLabel": {
+        "message": "API Key:"
+    },
+    "settingsApiKeyPlaceholder": {
+        "message": "Leave blank if auth is disabled"
+    },
+    "settingsApiKeyHelpDesktop": {
+        "message": "Found in $1 under $2"
+    },
+    "settingsApiKeyHelpAndroid": {
+        "message": "Found in ActivityWatch for Android under Misc > API Authentication"
+    },
+    "settingsEventDataSummary": {
+        "message": "Event data"
+    },
+    "settingsStripUrlPathLabel": {
+        "message": "Strip URL path:"
+    },
+    "settingsStripUrlPathHelp": {
+        "message": "Store only $1 instead of the full URL. Page titles are still stored, but not a page's address in place of a title."
+    },
+    "settingsExclusionsLegend": {
+        "message": "Capture exclusions (optional)"
+    },
+    "settingsExclusionsIntro1": {
+        "message": "Matching tabs are not recorded by this extension. Leave both lists empty to track all tabs."
+    },
+    "settingsExclusionsIntro2": {
+        "message": "Existing history is not deleted. Desktop window watchers may still record the browser window title. A previously recorded event may retain its normal heartbeat tail (up to 100 seconds)."
+    },
+    "settingsExcludedHostnamesLabel": {
+        "message": "Hostnames, one per line (a leading $1 includes subdomains; a port or $2 prefix is ignored):"
+    },
+    "settingsExcludedUrlPrefixesLabel": {
+        "message": "URL prefixes, one per line (not patterns; also matches browser URL normalization; path case matters). Without a path, a prefix covers that one site and port; with a path, every address that starts with it:"
+    },
+    "settingsInvalidHostnamesWarning": {
+        "message": "Not saved — these hostname lines are not bare hosts: $1. Use a hostname like example.com (optionally prefixed with *. for subdomains)."
+    },
+    "settingsFixHostnamesButton": {
+        "message": "Fix hostnames"
+    },
+    "settingsInvalidPrefixesWarning": {
+        "message": "Not saved — these URL-prefix lines are not full URLs: $1. Include the scheme, like https://example.com/private/ or chrome://newtab/."
+    },
+    "settingsFixPrefixesButton": {
+        "message": "Fix URL prefixes"
+    },
+    "settingsUrlInTitleLabel": {
+        "message": "Show URL in window title"
+    },
+    "settingsUrlInTitleHelp": {
+        "message": "Lets window watchers such as $1 see which page you are on. Window titles can be read by other apps and appear when sharing your screen, so full URLs may expose query strings. In Chromium browsers this also changes the tab title. With this on, the full address goes into the window title unless \"Domain only\" is on too, even if \"Strip URL path\" is on."
+    },
+    "settingsDomainOnlyLabel": {
+        "message": "Domain only"
+    },
+    "settingsDomainOnlyHelp": {
+        "message": "Show just the domain, e.g. $1 (with the port for $2), instead of the full URL."
+    },
+    "settingsShowDomainTimeLabel": {
+        "message": "Show time on the current site today in the popup"
+    },
+    "settingsShowDomainTimeHelp": {
+        "message": "Counts, since local midnight, the time this browser's window was in front with the site open while you were not away, as the web UI does. Needs the window and AFK watchers. Includes all profiles sharing this browser and hostname. Asked when the popup opens. Off by default."
+    },
+    "settingsSaveButton": {
+        "message": "Save"
+    },
+    "settingsSavingButton": {
+        "message": "Saving..."
+    },
+    "settingsSaveErrorButton": {
+        "message": "Error"
+    },
+    "settingsLoadErrorButton": {
+        "message": "Error loading settings"
+    },
+    "notificationSharedBucketTitle": {
+        "message": "Browser time is not being recorded"
+    },
+    "notificationSharedBucketMessage": {
+        "message": "Two browsers or profiles are recording to the same place, so ActivityWatch counts neither. Click the ActivityWatch icon to see what to do."
+    },
+    "notificationReconnectedTitle": {
+        "message": "Now connected again"
+    },
+    "notificationReconnectedMessage": {
+        "message": "Connection to ActivityWatch server established again"
+    },
+    "notificationSendFailedTitle": {
+        "message": "Unable to send event to server"
+    },
+    "notificationSendRefusedMessage": {
+        "message": "ActivityWatch refused this extension. Click the ActivityWatch icon to see what to do."
+    },
+    "notificationSendEnsureRunningMessage": {
+        "message": "Please ensure that ActivityWatch is running"
+    }
+}

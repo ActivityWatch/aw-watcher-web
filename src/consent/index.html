@@ -1,7 +1,7 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
-    <title>ActivityWatch Consent Dialog</title>
+    <title data-i18n="consentTitle">ActivityWatch Consent Dialog</title>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/media/logo/logo-128.png" type="image/png" />
@@ -11,40 +11,48 @@
     <div class="consent">
       <img src="/media/banners/banner.png" style="width: 100%" />
       <hr />
-      <h1>Privacy Notice</h1>
-      <h3>and your consent</h3>
-      <p>
+      <h1 data-i18n="consentHeading">Privacy Notice</h1>
+      <h3 data-i18n="consentSubheading">and your consent</h3>
+      <p data-i18n="consentBody1">
         This extension records when the active tab was open, its title and
         address (URL), whether it plays sound, whether it is in a private
         window, and how many tabs are open. It also stores the name of your
         browser and of your computer, and a profile name if you enter one in the
         settings.
       </p>
-      <p>
+      <p data-i18n="consentBody2">
         Only if you turn on "Referrer" in the settings, it also records the
         address of the page you came from.
       </p>
-      <p>
+      <p data-i18n="consentBody3">
         It stores this information in your locally installed ActivityWatch
         instance, which is required for this extension to work. It is never sent
         anywhere other than to the local device.
       </p>
-      <p>
+      <p data-i18n="consentBody4">
         Mozilla policy requires us to ask for your consent before we can collect
         this information, even if it is only stored locally.
       </p>
-      <p>
+      <p data-i18n="consentBody5">
         This is the core functionality of this extension. If you do not agree,
         your only option is to uninstall it.
       </p>
       <div class="action-container">
         <div class="action">
-          <button class="button" id="consent-refused">
+          <button
+            class="button"
+            id="consent-refused"
+            data-i18n="consentRefuseButton"
+          >
             Remove ActivityWatch extension
           </button>
         </div>
         <div class="action">
-          <button class="button accept" id="consent-given">
+          <button
+            class="button accept"
+            id="consent-given"
+            data-i18n="consentAcceptButton"
+          >
             Consent to offline data collection
           </button>
         </div>

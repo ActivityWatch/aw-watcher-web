@@ -128,6 +128,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
     })
     const client = loadSource('background/client.ts', {
         '../config': config,
+        '../i18n': loadSource('i18n.ts', {}),
         'aw-client': {
             AWClient: class {
                 baseURL = 'http://synthetic.invalid'

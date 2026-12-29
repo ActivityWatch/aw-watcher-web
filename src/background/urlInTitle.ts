@@ -305,6 +305,24 @@ function stripWrittenSuffix(title: string, url: string): string {
     const suffix = titleSuffix(token)
     if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
   }
+  // Chromium truncates tab titles at kMaxTitleChars (4096). A long full-URL
+  // suffix can be cut off before its end, so strip a trailing prefix of a
+  // recognised suffix (` - <token>`) when the title hits that limit.
+  if (title.length === 4096) {
+    for (const token of [titleToken(parsed, false), titleToken(parsed, true)]) {
+      const suffix = titleSuffix(token)
+      const sep = titleSuffix('')
+      let idx = title.lastIndexOf(sep)
+      while (idx !== -1) {
+        const tail = title.slice(idx)
+        if (tail.length > sep.length && suffix.startsWith(tail)) {
+          return title.slice(0, idx)
+        }
+        if (idx === 0) break
+        idx = title.lastIndexOf(sep, idx - 1)
+      }
+    }
+  }
   return title
 }
 

@@ -826,3 +826,17 @@ test('#341: a credential-bearing tab URL still reads the marked title', async ()
         'Page',
     )
 })
+
+test('#341: a 4096-char truncated full-URL title still strips the suffix after navigation', async () => {
+    const longUrl = `https://one.test/${'a'.repeat(4100)}`
+    const page = chromiumPage({
+        url: longUrl,
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    page.location.href = 'https://two.test/'
+    const truncated = `One - ${longUrl}`.slice(0, 4096)
+    assert.equal(truncated.length, 4096)
+    assert.equal(await page.original(truncated, longUrl), 'One')
+})

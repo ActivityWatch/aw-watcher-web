@@ -141,7 +141,7 @@ on.
 
 Existing history is not deleted, desktop window watchers may still record the
 browser window title, and a previously recorded permitted event can retain its
-normal heartbeat tail (up to 80 seconds). Returning from an excluded tab starts
+normal heartbeat tail (up to 100 seconds). Returning from an excluded tab starts
 a fresh heartbeat rather than extending the previous event across that gap.
 
 ## URL in Window Title

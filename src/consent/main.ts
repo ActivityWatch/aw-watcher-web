@@ -1,5 +1,8 @@
 import browser from 'webextension-polyfill'
+import { applyI18n } from '../i18n'
 import { setConsentStatus, setEnabled } from '../storage'
+
+applyI18n(document)
 
 const consentRefused = document.getElementById('consent-refused')!
 consentRefused.addEventListener('click', () => {

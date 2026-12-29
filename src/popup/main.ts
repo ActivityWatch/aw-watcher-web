@@ -1,5 +1,6 @@
 import browser from 'webextension-polyfill'
 import config from '../config'
+import { applyI18n, t } from '../i18n'
 import { AWClient, FetchError } from 'aw-client'
 import { getBucketId } from '../background/client'
 import { getBrowser } from '../background/helpers'
@@ -58,10 +59,12 @@ async function setConnectionHint() {
 }
 
 function setSyncDate(date: string | undefined) {
-  const lastSyncString = date ? new Date(date).toLocaleString() : 'never'
+  const lastSyncString = date
+    ? new Date(date).toLocaleString()
+    : t('popupLastSyncNever', 'never')
   const statusLastSync = document.getElementById('status-last-sync')
   if (!statusLastSync) throw Error('Status last sync is not defined')
-  statusLastSync.innerHTML = lastSyncString
+  statusLastSync.textContent = lastSyncString
 }
 
 async function renderSharedBucketWarning(enabled: boolean) {
@@ -120,7 +123,10 @@ async function renderStatus() {
   // Testing
   if (config.isDevelopment) {
     const element = document.getElementById('testing-notice')!
-    element.innerHTML = 'Extension is running in testing mode'
+    element.textContent = t(
+      'popupTestingNotice',
+      'Extension is running in testing mode',
+    )
     element.style.setProperty('color', '#F60')
     element.style.setProperty('font-size', '1.2em')
   }
@@ -135,19 +141,20 @@ async function renderStatus() {
   const browserNameElement = document.getElementById('status-browser')
   if (!(browserNameElement instanceof HTMLElement))
     throw Error('Browser name element is not defined')
-  browserNameElement.innerText = browserName ?? 'unknown'
+  browserNameElement.innerText =
+    browserName ?? t('popupValueUnknown', 'unknown')
 
   // Hostname
   const hostnameElement = document.getElementById('status-hostname')
   if (!(hostnameElement instanceof HTMLElement))
     throw Error('Hostname element is not defined')
-  hostnameElement.innerText = hostname ?? 'unknown'
+  hostnameElement.innerText = hostname ?? t('popupValueUnknown', 'unknown')
 
   // Profile
   const profileElement = document.getElementById('status-profile')
   if (!(profileElement instanceof HTMLElement))
     throw Error('Profile element is not defined')
-  profileElement.innerText = profileName ?? 'default'
+  profileElement.innerText = profileName ?? t('popupValueDefault', 'default')
 }
 
 async function renderDomainTime() {
@@ -165,9 +172,15 @@ async function renderDomainTime() {
     if (!request) return
 
     line.hidden = false
-    line.textContent = `Today on ${request.hostname}: loading…`
-    line.title =
-      'Time this browser was in front with this site open, while you were not away, as the web UI counts it. Updated when the popup opens.'
+    line.textContent = t(
+      'popupDomainTimeLoading',
+      'Today on $1: loading…',
+      request.hostname,
+    )
+    line.title = t(
+      'popupDomainTimeTooltip',
+      'Time this browser was in front with this site open, while you were not away, as the web UI counts it. Updated when the popup opens.',
+    )
     const client = new AWClient('aw-popup', {
       testing: config.isDevelopment,
       baseURL: await getBaseUrl(),
@@ -182,13 +195,22 @@ async function renderDomainTime() {
     ) {
       throw Error('Invalid duration returned by server')
     }
-    line.textContent = `Today on ${request.hostname}: ${formatDuration(seconds)}`
+    line.textContent = t('popupDomainTimeValue', 'Today on $1: $2', [
+      request.hostname,
+      formatDuration(seconds),
+    ])
   } catch (error) {
     if (!line.hidden)
       line.textContent =
         error instanceof FetchError && error.response.status === 403
-          ? 'Time today unavailable — server denied query access (see settings).'
-          : 'Time today unavailable — check the ActivityWatch server.'
+          ? t(
+              'popupDomainTimeDenied',
+              'Time today unavailable — server denied query access (see settings).',
+            )
+          : t(
+              'popupDomainTimeUnavailable',
+              'Time today unavailable — check the ActivityWatch server.',
+            )
     console.warn('Unable to load time on current site:', error)
   }
 }
@@ -267,6 +289,7 @@ async function initSupportNudge() {
   })
 }
 
+applyI18n(document)
 renderStatus()
 domListeners()
 initSupportNudge()

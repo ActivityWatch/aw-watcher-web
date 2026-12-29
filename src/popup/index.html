@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <title>ActivityWatch Popup</title>
+    <title data-i18n="popupTitle">ActivityWatch Popup</title>
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -20,59 +20,80 @@
     <div>
       <a id="webui-link" href="http://localhost:5600/" target="_blank">
         <span class="button">
-          <b>Open web UI</b>
+          <b data-i18n="popupOpenWebUi">Open web UI</b>
         </span>
       </a>
       <a href="https://forum.activitywatch.net/" target="_blank">
         <span class="button">
-          <b>Visit forum</b>
+          <b data-i18n="popupVisitForum">Visit forum</b>
         </span>
       </a>
-      <a id="settings-btn" href="#" title="Settings">
+      <a
+        id="settings-btn"
+        href="#"
+        title="Settings"
+        data-i18n-title="popupSettingsTitle"
+        data-i18n-aria-label="popupSettingsTitle"
+      >
         <span class="button">
           <b>⚙</b>
         </span>
       </a>
     </div>
 
-    <p id="shared-bucket-warning" role="alert" hidden>
-      <b>Your browser time is not being counted.</b> Another open browser or
-      profile records to the same place, and ActivityWatch can only follow one
-      of them. Open this popup in the one you need less and untick
-      <b>Enabled</b> there.
+    <p
+      id="shared-bucket-warning"
+      role="alert"
+      hidden
+      data-i18n-rich="popupSharedBucketWarning"
+    >
+      <b data-i18n-slot="0" data-i18n="popupSharedBucketWarningTitle"
+        >Your browser time is not being counted.</b
+      >
+      Another open browser or profile records to the same place, and
+      ActivityWatch can only follow one of them. Open this popup in the one you
+      need less and untick
+      <b data-i18n-slot="1" data-i18n="popupSharedBucketWarningEnabledLabel"
+        >Enabled</b
+      >
+      there.
     </p>
 
     <p id="domain-time" role="status" hidden></p>
 
     <table>
       <tr>
-        <th align="right">Enabled:</th>
+        <th align="right" data-i18n="popupLabelEnabled">Enabled:</th>
         <td>
           <input type="checkbox" id="status-enabled-checkbox" />
         </td>
         <td>
-          <button id="status-consent-btn" class="button">
+          <button
+            id="status-consent-btn"
+            class="button"
+            data-i18n="popupConsentButton"
+          >
             Consent to Privacy Notice
           </button>
         </td>
       </tr>
 
       <tr>
-        <th align="right">Connected:</th>
+        <th align="right" data-i18n="popupLabelConnected">Connected:</th>
         <td id="status-connected-icon">
           <!-- Filled by JS -->
         </td>
       </tr>
 
       <tr align="right">
-        <th>Last sync:</th>
+        <th data-i18n="popupLabelLastSync">Last sync:</th>
         <td id="status-last-sync">
           <!-- Filled by JS -->
         </td>
       </tr>
 
       <tr>
-        <th align="right">Browser:</th>
+        <th align="right" data-i18n="popupLabelBrowser">Browser:</th>
         <td>
           <code id="status-browser">
             <!-- Filled by JS -->
@@ -81,7 +102,7 @@
       </tr>
 
       <tr>
-        <th align="right">Hostname:</th>
+        <th align="right" data-i18n="popupLabelHostname">Hostname:</th>
         <td>
           <code id="status-hostname">
             <!-- Filled by JS -->
@@ -90,7 +111,7 @@
       </tr>
 
       <tr>
-        <th align="right">Profile:</th>
+        <th align="right" data-i18n="popupLabelProfile">Profile:</th>
         <td>
           <code id="status-profile">
             <!-- Filled by JS -->
@@ -105,9 +126,13 @@
 
     <div id="support-nudge" style="display: none">
       <small>
-        <p>
+        <p data-i18n-rich="popupSupportNudge">
           ActivityWatch is community-funded —
-          <a href="https://activitywatch.net/go/?src=webext" target="_blank"
+          <a
+            href="https://activitywatch.net/go/?src=webext"
+            target="_blank"
+            data-i18n-slot="0"
+            data-i18n="popupSupportLink"
             >support it ❤️</a
           >
           <button
@@ -115,6 +140,9 @@
             type="button"
             title="Dismiss"
             aria-label="Dismiss support message"
+            data-i18n-slot="1"
+            data-i18n-title="popupSupportDismissTitle"
+            data-i18n-aria-label="popupSupportDismissAriaLabel"
             style="
               background: none;
               border: none;
@@ -133,11 +161,13 @@
     </div>
 
     <small>
-      <p>
+      <p data-i18n-rich="popupReportBugs">
         If you find any bugs with this watcher, please report them
         <a
           href="https://github.com/ActivityWatch/aw-watcher-web/issues"
           target="_blank"
+          data-i18n-slot="0"
+          data-i18n="popupReportBugsLink"
           >here</a
         >.
       </p>

@@ -4,7 +4,8 @@
     "{{safari}}.manifest_version": 3,
 
     "name": "ActivityWatch Web Watcher",
-    "description": "Log the current tab and your browser activity with ActivityWatch.",
+    "description": "__MSG_extensionDescription__",
+    "default_locale": "en",
     "version": "0.6.2",
     "icons": {
         "128": "logo-128.png"

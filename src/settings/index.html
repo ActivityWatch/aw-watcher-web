@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ActivityWatch settings</title>
+    <title data-i18n="settingsTitle">ActivityWatch settings</title>
     <link href="./style.css" rel="stylesheet" type="text/css" />
   </head>
 
@@ -11,7 +11,7 @@
     <form>
       <div>
         <label for="browser">
-          <strong>Browser:</strong>
+          <strong data-i18n="settingsBrowserLabel">Browser:</strong>
         </label>
 
         <select id="browser" name="browser">
@@ -27,7 +27,9 @@
           <option value="yandex">Yandex</option>
           <option value="zen">Zen</option>
           <option value="floorp">Floorp</option>
-          <option value="other">Other...</option>
+          <option value="other" data-i18n="settingsBrowserOther">
+            Other...
+          </option>
         </select>
 
         <input
@@ -36,12 +38,13 @@
           name="customBrowser"
           pattern="[a-z]*"
           placeholder="Custom browser name"
+          data-i18n-placeholder="settingsCustomBrowserPlaceholder"
         />
       </div>
 
       <div>
         <label for="hostname">
-          <strong>Hostname:</strong>
+          <strong data-i18n="settingsHostnameLabel">Hostname:</strong>
         </label>
 
         <input
@@ -50,13 +53,16 @@
           name="hostname"
           pattern="[a-zA-Z0-9_.\-]*"
           placeholder="Asked from ActivityWatch"
+          data-i18n-placeholder="settingsHostnamePlaceholder"
         />
-        <small>Leave blank to use the name ActivityWatch knows.</small>
+        <small data-i18n="settingsHostnameHelp"
+          >Leave blank to use the name ActivityWatch knows.</small
+        >
       </div>
 
       <div>
         <label for="profileName">
-          <strong>Profile name:</strong>
+          <strong data-i18n="settingsProfileNameLabel">Profile name:</strong>
         </label>
 
         <input
@@ -64,17 +70,18 @@
           id="profileName"
           name="profileName"
           placeholder="Optional, e.g. Work (to tell browser profiles apart)"
+          data-i18n-placeholder="settingsProfileNamePlaceholder"
           maxlength="64"
         />
-        <small
-          >Added to events as <code>data.profile</code>. Leave blank for the
-          default profile.</small
+        <small data-i18n-rich="settingsProfileNameHelp"
+          >Added to events as <code data-i18n-slot="0">data.profile</code>.
+          Leave blank for the default profile.</small
         >
       </div>
 
       <div>
         <label for="serverPort">
-          <strong>Server port:</strong>
+          <strong data-i18n="settingsServerPortLabel">Server port:</strong>
         </label>
 
         <input
@@ -85,29 +92,30 @@
           max="65535"
           placeholder="5600"
         />
-        <small
+        <small data-i18n-rich="settingsServerPortHelp"
           >Port of your local ActivityWatch server (always on
-          <code>127.0.0.1</code>). Leave blank for the default 5600; set it when
-          each user on a shared machine runs their own server.</small
+          <code data-i18n-slot="0">127.0.0.1</code>). Leave blank for the
+          default 5600; set it when each user on a shared machine runs their own
+          server.</small
         >
       </div>
 
       <div>
         <label for="referrerEnabled">
-          <strong>Referrer:</strong>
+          <strong data-i18n="settingsReferrerLabel">Referrer:</strong>
         </label>
 
         <input type="checkbox" id="referrerEnabled" name="referrerEnabled" />
-        <small
-          >Include the page's referrer in events as <code>data.referrer</code>.
-          Off by default; enabling it asks for permission to read it from
-          pages.</small
+        <small data-i18n-rich="settingsReferrerHelp"
+          >Include the page's referrer in events as
+          <code data-i18n-slot="0">data.referrer</code>. Off by default;
+          enabling it asks for permission to read it from pages.</small
         >
       </div>
 
       <div>
         <label for="apiKey">
-          <strong>API Key:</strong>
+          <strong data-i18n="settingsApiKeyLabel">API Key:</strong>
         </label>
 
         <input
@@ -115,43 +123,55 @@
           id="apiKey"
           name="apiKey"
           placeholder="Leave blank if auth is disabled"
+          data-i18n-placeholder="settingsApiKeyPlaceholder"
         />
-        <small id="apiKeyHint"
-          >Found in <code>aw-server-rust/config.toml</code> under
-          <code>[auth] api_key</code></small
+        <small id="apiKeyHint" data-i18n-rich="settingsApiKeyHelpDesktop"
+          >Found in
+          <code data-i18n-slot="0">aw-server-rust/config.toml</code> under
+          <code data-i18n-slot="1">[auth] api_key</code></small
         >
       </div>
 
       <details class="section">
-        <summary><strong>Event data</strong></summary>
+        <summary>
+          <strong data-i18n="settingsEventDataSummary">Event data</strong>
+        </summary>
 
         <div>
           <label for="stripUrlPath">
-            <strong>Strip URL path:</strong>
+            <strong data-i18n="settingsStripUrlPathLabel"
+              >Strip URL path:</strong
+            >
           </label>
           <input type="checkbox" id="stripUrlPath" name="stripUrlPath" />
-          <small
-            >Store only <code>scheme://host:port/</code> instead of the full
-            URL. Page titles are still stored, but not a page's address in place
-            of a title.</small
+          <small data-i18n-rich="settingsStripUrlPathHelp"
+            >Store only
+            <code data-i18n-slot="0">scheme://host:port/</code> instead of the
+            full URL. Page titles are still stored, but not a page's address in
+            place of a title.</small
           >
         </div>
       </details>
 
       <fieldset>
-        <legend>Capture exclusions (optional)</legend>
-        <p>
+        <legend data-i18n="settingsExclusionsLegend">
+          Capture exclusions (optional)
+        </legend>
+        <p data-i18n="settingsExclusionsIntro1">
           Matching tabs are not recorded by this extension. Leave both lists
           empty to track all tabs.
         </p>
-        <p>
+        <p data-i18n="settingsExclusionsIntro2">
           Existing history is not deleted. Desktop window watchers may still
           record the browser window title. A previously recorded event may
           retain its normal heartbeat tail (up to 100 seconds).
         </p>
-        <label for="excludedHostnames"
-          >Hostnames, one per line (a leading <code>*.</code> includes
-          subdomains; a port or <code>https://</code> prefix is ignored):</label
+        <label
+          for="excludedHostnames"
+          data-i18n-rich="settingsExcludedHostnamesLabel"
+          >Hostnames, one per line (a leading
+          <code data-i18n-slot="0">*.</code> includes subdomains; a port or
+          <code data-i18n-slot="1">https://</code> prefix is ignored):</label
         >
         <textarea
           id="excludedHostnames"
@@ -159,7 +179,9 @@
           placeholder="private.example&#10;*.example.org"
         ></textarea>
         <p id="exclusionWarning" class="warning" hidden></p>
-        <label for="excludedUrlPrefixes"
+        <label
+          for="excludedUrlPrefixes"
+          data-i18n="settingsExcludedUrlPrefixesLabel"
           >URL prefixes, one per line (not patterns; also matches browser URL
           normalization; path case matters). Without a path, a prefix covers
           that one site and port; with a path, every address that starts with
@@ -175,12 +197,15 @@
       <div class="url-in-title-option">
         <label>
           <input type="checkbox" id="urlInTitle" name="urlInTitle" />
-          <strong>Show URL in window title</strong>
+          <strong data-i18n="settingsUrlInTitleLabel"
+            >Show URL in window title</strong
+          >
         </label>
-        <small
-          >Lets window watchers such as <code>aw-watcher-window</code> see which
-          page you are on. Window titles can be read by other apps and appear
-          when sharing your screen, so full URLs may expose query strings. In
+        <small data-i18n-rich="settingsUrlInTitleHelp"
+          >Lets window watchers such as
+          <code data-i18n-slot="0">aw-watcher-window</code> see which page you
+          are on. Window titles can be read by other apps and appear when
+          sharing your screen, so full URLs may expose query strings. In
           Chromium browsers this also changes the tab title. With this on, the
           full address goes into the window title unless "Domain only" is on
           too, even if "Strip URL path" is on.</small
@@ -194,20 +219,24 @@
             id="urlInTitleDomainOnly"
             name="urlInTitleDomainOnly"
           />
-          <strong>Domain only</strong>
+          <strong data-i18n="settingsDomainOnlyLabel">Domain only</strong>
         </label>
-        <small
-          >Show just the domain, e.g. <code>example.com/</code> (with the port
-          for <code>localhost</code>), instead of the full URL.</small
+        <small data-i18n-rich="settingsDomainOnlyHelp"
+          >Show just the domain, e.g.
+          <code data-i18n-slot="0">example.com/</code> (with the port for
+          <code data-i18n-slot="1">localhost</code>), instead of the full
+          URL.</small
         >
       </div>
 
       <div id="domainTimeOption">
         <label for="showDomainTime">
           <input type="checkbox" id="showDomainTime" name="showDomainTime" />
-          Show time on the current site today in the popup
+          <span data-i18n="settingsShowDomainTimeLabel"
+            >Show time on the current site today in the popup</span
+          >
         </label>
-        <small>
+        <small data-i18n="settingsShowDomainTimeHelp">
           Counts, since local midnight, the time this browser's window was in
           front with the site open while you were not away, as the web UI does.
           Needs the window and AFK watchers. Includes all profiles sharing this
@@ -216,7 +245,7 @@
       </div>
 
       <div>
-        <button type="submit">Save</button>
+        <button type="submit" data-i18n="settingsSaveButton">Save</button>
       </div>
     </form>
 

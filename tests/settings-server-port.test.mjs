@@ -98,6 +98,7 @@ async function savePort(
         'settings/main.ts',
         {
             'webextension-polyfill': browser,
+            '../i18n': loadSource('i18n.ts', {}),
             '../storage': loadSource('storage.ts', {
                 'webextension-polyfill': browser,
             }),

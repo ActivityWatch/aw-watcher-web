@@ -95,6 +95,7 @@ const MODULE_MAP = {
     'aw-client': './stub-aw-client.mjs',
     'p-retry': './stub-p-retry.mjs',
     '../config': './stub-config.mjs',
+    '../i18n': './i18n.mjs',
     '../storage': './stub-storage.mjs',
     './browserFork': './browserFork.mjs',
     './helpers': './helpers.mjs',
@@ -138,6 +139,11 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
+        const i18nSource = await readFile(
+            join(SRC_DIR, '..', 'i18n.ts'),
+            'utf8',
+        )
+        await writeFile(join(dir, 'i18n.mjs'), transpile(i18nSource, 'i18n.ts'))
         for (const name of ['browserFork', 'helpers', 'serverUrl', 'client']) {
             const source = await readFile(join(SRC_DIR, `${name}.ts`), 'utf8')
             const js = rewriteImports(transpile(source, `${name}.ts`))

@@ -1,4 +1,5 @@
 import config from '../config'
+import { t } from '../i18n'
 
 import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
@@ -115,8 +116,11 @@ async function checkSharedBucket(
   const { firstWarning } = await addSharedBucketSighting(sentAt)
   if (firstWarning) {
     emitNotification(
-      'Browser time is not being recorded',
-      'Two browsers or profiles are recording to the same place, so ActivityWatch counts neither. Click the ActivityWatch icon to see what to do.',
+      t('notificationSharedBucketTitle', 'Browser time is not being recorded'),
+      t(
+        'notificationSharedBucketMessage',
+        'Two browsers or profiles are recording to the same place, so ActivityWatch counts neither. Click the ActivityWatch icon to see what to do.',
+      ),
     )
   }
 }
@@ -163,8 +167,11 @@ export async function sendHeartbeat(
       }
       if (syncStatus.success === false) {
         emitNotification(
-          'Now connected again',
-          'Connection to ActivityWatch server established again',
+          t('notificationReconnectedTitle', 'Now connected again'),
+          t(
+            'notificationReconnectedMessage',
+            'Connection to ActivityWatch server established again',
+          ),
         )
       }
       setSyncStatus(true, timestamp)
@@ -174,10 +181,16 @@ export async function sendHeartbeat(
       // too. Only an already-announced outage (`false`) stays silent.
       if (syncStatus.success !== false) {
         emitNotification(
-          'Unable to send event to server',
+          t('notificationSendFailedTitle', 'Unable to send event to server'),
           isRefusal(err)
-            ? 'ActivityWatch refused this extension. Click the ActivityWatch icon to see what to do.'
-            : 'Please ensure that ActivityWatch is running',
+            ? t(
+                'notificationSendRefusedMessage',
+                'ActivityWatch refused this extension. Click the ActivityWatch icon to see what to do.',
+              )
+            : t(
+                'notificationSendEnsureRunningMessage',
+                'Please ensure that ActivityWatch is running',
+              ),
         )
       }
       // Before the success flag: the popup reads the status when the flag changes.

@@ -114,6 +114,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         tabs: {
             async create() {},
             onActivated: noopEvent,
+            onRemoved: noopEvent,
             onUpdated: noopEvent,
         },
         alarms: { create() {}, onAlarm: noopEvent },
@@ -135,6 +136,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
             },
         },
         'p-retry': (fn) => fn(),
+        './serverUrl': loadSource('background/serverUrl.ts', {}),
         './helpers': {
             emitNotification() {},
             getBrowser: async () => 'chrome',
@@ -148,6 +150,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         '../config': config,
         './heartbeat': {
             heartbeatAlarmListener() {},
+            async restoreTabTitles() {},
             async sendInitialHeartbeat() {
                 bucketIds.push(await client.getBucketId())
             },
@@ -155,6 +158,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
             tabUpdatedListener() {},
         },
         './client': client,
+        './urlInTitle': { setupUrlInTitle() {} },
         './consent': loadSource('background/consent.ts', {}),
         '../storage': storage,
     })

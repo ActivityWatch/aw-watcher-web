@@ -4,9 +4,14 @@ body {
 
 form div {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   margin: 0.5em;
+}
+
+form div small {
+  flex-basis: 100%;
 }
 
 input:invalid {
@@ -15,4 +20,40 @@ input:invalid {
 
 #customBrowser {
   display: none;
+}
+
+details.section {
+  margin: 0.5em;
+  padding: 0.25em 0.5em;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+details.section summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+details.section > div {
+  margin: 0.5em 0;
+}
+
+fieldset {
+  margin: 1em 0.5em;
+  max-width: 44em;
+}
+
+fieldset label,
+fieldset textarea {
+  display: block;
+  margin: 0.5em 0;
+}
+
+fieldset textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.warning {
+  color: #b00020;
 }

@@ -48,8 +48,11 @@ export const state = {
   browserName: 'chrome',
   browserNameUserSelected: false,
 }
+export const getCaptureExclusions = async () => ({ hostnames: [], urlPrefixes: [] })
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
+export const getStripUrlPath = async () => false
+export const getReferrerEnabled = async () => false
 export const getHeartbeatData = async () => state.heartbeatData
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
@@ -86,8 +89,13 @@ const MODULE_MAP = {
     '../config': './stub-config.mjs',
     './client': './stub-client.mjs',
     '../storage': './stub-storage.mjs',
+    '../capture-exclusions': './capture-exclusions.mjs',
+    '../urlInTitle': './title-format.mjs',
     './helpers': './helpers.mjs',
     './browserFork': './browserFork.mjs',
+    // Passes the browser-reported title through; url-in-title.test.mjs
+    // covers the real one.
+    './urlInTitle': './stub-url-in-title.mjs',
     'deep-equal': pathToFileURL(require.resolve('deep-equal')).href,
     // punycode.js is CJS with no detectable named exports, so a namespace
     // import has no toUnicode under Node; re-export it like the bundler does.
@@ -127,11 +135,28 @@ async function loadFixture() {
             'stub-client.mjs': STUB_CLIENT,
             'stub-config.mjs': STUB_CONFIG,
             'stub-aw-client.mjs': STUB_AW_CLIENT,
+            'stub-url-in-title.mjs':
+                'export const originalTitle = async (_id, _url, title) => title\n',
             'stub-punycode.mjs': `import p from '${pathToFileURL(require.resolve('punycode.js')).href}'\nexport const toUnicode = p.toUnicode\n`,
         }
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
+        const exclusions = await readFile(
+            join(SRC_DIR, '../capture-exclusions.ts'),
+            'utf8',
+        )
+        await writeFile(
+            join(dir, 'capture-exclusions.mjs'),
+            transpile(exclusions, 'capture-exclusions.ts'),
+        )
+        await writeFile(
+            join(dir, 'title-format.mjs'),
+            transpile(
+                await readFile(join(SRC_DIR, '../urlInTitle.ts'), 'utf8'),
+                'urlInTitle.ts',
+            ),
+        )
         for (const name of ['helpers', 'heartbeat', 'browserFork']) {
             const source = await readFile(
                 join(SRC_DIR, `${name}.ts`),
@@ -302,6 +327,49 @@ test('a backlogged tab activation carries the tab as it was when activated', asy
     assert.equal(atT1.length, 1)
     assert.equal(atT1[0].data.url, 'https://b.test/')
     assert.equal(atT1[0].data.title, 'B')
+})
+
+test('backlogged audio changes count only for the tab active at the time', async () => {
+    mock.timers.enable({ apis: ['Date'], now: 1000 })
+    // Both tabs are selected in their own windows. Only A's window is current.
+    const a = makeTab({ id: 1, title: 'A', active: true, windowId: 1 })
+    const b = makeTab({ id: 2, title: 'B', active: true, windowId: 2 })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+
+    const gate = deferred()
+    client.hooks.beforeSend = () => gate.promise
+    const initial = heartbeat.sendInitialHeartbeat(CLIENT)
+    await tick()
+
+    const onUpdated = heartbeat.tabUpdatedListener(CLIENT)
+    mock.timers.setTime(2000)
+    b.audible = true
+    const background = onUpdated(b.id, { audible: true }, b)
+    mock.timers.setTime(3000)
+    a.audible = true
+    const foreground = onUpdated(a.id, { audible: true }, a)
+
+    mock.timers.setTime(4000)
+    browser.state.activeTabId = b.id
+    const activation = heartbeat.tabActivatedListener(CLIENT)({ tabId: b.id })
+    gate.resolve()
+    await Promise.all([initial, background, foreground, activation])
+
+    assert.deepEqual(
+        client.sent.map(({ timestamp, data }) => [
+            timestamp.getTime(),
+            data.title,
+            data.audible,
+        ]),
+        [
+            [1000, 'A', false],
+            [2999, 'A', false],
+            [3000, 'A', true],
+            [3999, 'A', true],
+            [4000, 'B', true],
+        ],
+    )
 })
 
 for (const kind of ['alarm', 'activation', 'update']) {

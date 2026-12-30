@@ -3,92 +3,98 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import vm from 'node:vm'
-import deepEqual from 'deep-equal'
-import * as punycode from 'punycode.js'
-import ts from 'typescript'
+import { parseHTML } from 'linkedom'
+import { flush, loadModule } from './load-module.mjs'
 
-function loadSource(path, mocks) {
-    const source = readFileSync(
-        new URL(`../src/${path}`, import.meta.url),
-        'utf8',
-    )
-    const exports = {}
-    vm.runInNewContext(
-        ts.transpileModule(source, {
-            compilerOptions: {
-                module: ts.ModuleKind.CommonJS,
-                target: ts.ScriptTarget.ES2020,
-                esModuleInterop: true,
-            },
-        }).outputText,
-        {
-            exports,
-            require(name) {
-                assert.ok(name in mocks, `Unexpected dependency: ${name}`)
-                return mocks[name]
-            },
-            console: { info() {}, debug() {}, error() {}, warn() {} },
-            URL,
-        },
-    )
-    return exports
-}
+const navigator = { userAgent: 'Mozilla/5.0 Chrome/143.0.0.0 Safari/537.36' }
+const DOM_CLASSES = [
+    'HTMLElement',
+    'HTMLInputElement',
+    'HTMLButtonElement',
+    'HTMLAnchorElement',
+]
 
-function setup(initialState) {
-    const state = { enabled: true, browserName: 'chrome', ...initialState }
-    const tab = { id: 1, url: 'https://example.com/', title: 'Example' }
+function setup(state) {
+    state = { enabled: true, browserName: 'chrome', ...state }
+    const tab = { id: 1, active: true, incognito: false }
+    Object.assign(tab, { url: 'https://example.com/', title: 'Example' })
     const sent = []
-    const storage = {
-        getEnabled: async () => state.enabled,
-        getProfileName: async () => state.profileName,
-        getHeartbeatData: async () => state.heartbeatData,
-        setHeartbeatData: async (data) => {
-            state.heartbeatData = data
+    const queries = []
+    const browser = {
+        storage: {
+            local: {
+                get: async (keys) =>
+                    Object.fromEntries(
+                        [keys]
+                            .flat()
+                            .filter((key) => key in state)
+                            .map((key) => [key, state[key]]),
+                    ),
+                set: async (items) => void Object.assign(state, items),
+                remove: async (key) => void delete state[key],
+                onChanged: { addListener() {} },
+            },
+            onChanged: { addListener() {} },
         },
-        getHostname: async () => state.hostname,
-        getSyncStatus: async () => ({ success: true }),
-        setSyncStatus: async () => {},
+        tabs: { query: async () => [tab], get: async () => tab },
+        windows: { getLastFocused: async () => ({ id: 1, focused: true }) },
+        runtime: { getURL: (path) => path },
     }
-    const config = {
-        heartbeat: { alarmName: 'heartbeat', intervalInSeconds: 60 },
-    }
-    const helpers = {
-        getActiveWindowTab: async () => tab,
-        getTab: async () => tab,
-        getTabs: async () => [tab],
-        getTabGroup: async () => undefined,
-        getBrowser: async () => state.browserName,
-        emitNotification() {},
-        logHttpError() {},
-    }
-    const client = loadSource('background/client.ts', {
-        '../config': config,
-        'aw-client': { AWClient: class {} },
+    const mocks = {
+        'webextension-polyfill': browser,
+        'aw-client': {
+            AWClient: class {
+                query = async (_periods, query) => {
+                    queries.push(query.join(' '))
+                    return [60]
+                }
+            },
+            FetchError: class extends Error {},
+        },
         'p-retry': (fn) => fn(),
-        './helpers': helpers,
-        '../storage': storage,
+    }
+    const { getBucketId } = loadModule('src/background/client.ts', mocks, {
+        navigator,
     })
-    const heartbeat = loadSource('background/heartbeat.ts', {
-        'webextension-polyfill': {},
-        '../config': config,
-        'aw-client': { AWClient: class {} },
-        'deep-equal': deepEqual,
-        'punycode.js': punycode,
-        './helpers': helpers,
-        './client': client,
-        '../storage': storage,
+    const heartbeat = loadModule('src/background/heartbeat.ts', mocks, {
+        TextEncoder,
+        navigator,
     })
     const awClient = {
         heartbeat: async (bucketId, _pulsetime, event) => {
             sent.push([bucketId, event.data.profile])
+            return event
         },
     }
     return {
         state,
+        tab,
         sent,
-        getBucketId: client.getBucketId,
+        queries,
+        getBucketId,
         beat: () => heartbeat.sendInitialHeartbeat(awClient),
+        async openPopup() {
+            const window = parseHTML(
+                readFileSync('src/popup/index.html', 'utf8'),
+            )
+            const { document } = window
+            // linkedom can only read innerText; the popup also sets it.
+            Object.defineProperty(window.HTMLElement.prototype, 'innerText', {
+                configurable: true,
+                set(text) {
+                    this.textContent = text
+                },
+            })
+            const classes = DOM_CLASSES.map((name) => [name, window[name]])
+            loadModule('src/popup/main.ts', mocks, {
+                ...Object.fromEntries(classes),
+                document,
+                navigator,
+            })
+            for (let i = 0; i < 50 && !queries.length; i++) await flush()
+            await flush()
+            return document.getElementById('domain-time').textContent
+        },
     }
 }
 
@@ -144,4 +150,38 @@ test('a named profile never shares a bucket with another hostname', async () => 
         noHost.getBucketId('pc_Work'),
     ])
     assert.equal(new Set(ids).size, 3)
+})
+
+test('moving to an excluded page closes the event in the bucket of the profile', async () => {
+    const { tab, sent, beat } = setup({
+        hostname: 'pc',
+        profileName: 'Work',
+        captureExclusions: {
+            hostnames: ['private.test'],
+            urlPrefixes: [],
+        },
+    })
+    await beat()
+    tab.url = 'https://private.test/'
+    await beat()
+    assert.deepEqual(sent, [
+        ['aw-watcher-web-chrome_pc~Work', 'Work'],
+        ['aw-watcher-web-chrome_pc~Work', 'Work'],
+    ])
+})
+
+test("the popup asks for the time in this profile's bucket", async () => {
+    for (const [profileName, bucket] of [
+        ['Work', 'aw-watcher-web-chrome_pc~Work'],
+        [undefined, 'aw-watcher-web-chrome_pc'],
+    ]) {
+        const { queries, openPopup } = setup({
+            hostname: 'pc',
+            showDomainTime: true,
+            ...(profileName && { profileName }),
+        })
+        assert.equal(await openPopup(), 'Today on example.com: 1m')
+        assert.equal(queries.length, 1)
+        assert.ok(queries[0].includes(`query_bucket("${bucket}")`))
+    }
 })

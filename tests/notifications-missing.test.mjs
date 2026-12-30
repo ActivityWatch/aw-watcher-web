@@ -31,14 +31,22 @@ export const state = {
   hostname: 'host',
   syncStatus: { success: undefined },
   syncWrites: [],
+  writes: [],
   browserName: 'safari',
   browserNameUserSelected: false,
 }
 export const getApiKey = async () => undefined
+export const addSharedBucketSighting = async () => ({ firstWarning: false })
+export const getServerPort = async () => undefined
 export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })
+export const setSyncErrorStatus = (status) => {
+  state.writes.push(['error', status])
+  return Promise.resolve()
+}
 export const setSyncStatus = (success) => {
   state.syncWrites.push(success)
+  state.writes.push(['success', success])
   state.syncStatus = { success, date: new Date().toISOString() }
   return Promise.resolve()
 }
@@ -54,7 +62,12 @@ export default { isDevelopment: false, heartbeat: { alarmName: 'heartbeat', inte
 `
 
 const STUB_AW_CLIENT = `
-export class FetchError extends Error {}
+export class FetchError extends Error {
+  constructor(status) {
+    super('HTTP ' + status)
+    this.response = { status, json: async () => ({ message: 'refused' }) }
+  }
+}
 export class AWClient {}
 `
 
@@ -85,6 +98,7 @@ const MODULE_MAP = {
     '../storage': './stub-storage.mjs',
     './browserFork': './browserFork.mjs',
     './helpers': './helpers.mjs',
+    './serverUrl': './serverUrl.mjs',
 }
 
 function transpile(source, fileName) {
@@ -124,7 +138,7 @@ async function loadFixture() {
         for (const [name, source] of Object.entries(stubs)) {
             await writeFile(join(dir, name), source)
         }
-        for (const name of ['browserFork', 'helpers', 'client']) {
+        for (const name of ['browserFork', 'helpers', 'serverUrl', 'client']) {
             const source = await readFile(join(SRC_DIR, `${name}.ts`), 'utf8')
             const js = rewriteImports(transpile(source, `${name}.ts`))
             await writeFile(join(dir, `${name}.mjs`), js)
@@ -135,6 +149,7 @@ async function loadFixture() {
             client: await load('client.mjs'),
             browser: (await load('stub-browser.mjs')).default,
             storage: await load('stub-storage.mjs'),
+            awClient: await load('stub-aw-client.mjs'),
         }
     } catch (error) {
         await cleanup()
@@ -176,6 +191,7 @@ beforeEach(() => {
     mock.method(console, 'warn', () => {})
     mock.method(console, 'error', () => {})
     storage.state.syncWrites = []
+    storage.state.writes = []
     created = []
     delete browser.notifications
 })
@@ -255,4 +271,34 @@ test('fresh install: first successful send is silent', async () => {
     storage.state.syncStatus = { success: undefined }
     await send(okClient())
     assert.deepEqual(created, [])
+})
+
+// ActivityWatch/aw-watcher-web#195: the popup says why it is not connected.
+// The failed send records the HTTP status (0 when the server is unreachable)
+// before the success flag, which is what the popup listens to.
+
+test('failed send records status 0 for an unreachable server, before the flag', async () => {
+    storage.state.syncStatus = { success: true }
+    await send(failingClient())
+    assert.deepEqual(storage.state.writes, [
+        ['error', 0],
+        ['success', false],
+    ])
+})
+
+test('failed send records the HTTP status of a rejected request', async () => {
+    const awClient = {
+        heartbeat: async () => {
+            throw new fixture.awClient.FetchError(403)
+        },
+        ensureBucket: async () => {
+            throw new fixture.awClient.FetchError(403)
+        },
+    }
+    storage.state.syncStatus = { success: false }
+    await send(awClient)
+    assert.deepEqual(storage.state.writes, [
+        ['error', 403],
+        ['success', false],
+    ])
 })

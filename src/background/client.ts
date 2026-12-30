@@ -1,20 +1,40 @@
 import config from '../config'
 
-import { AWClient, IEvent } from 'aw-client'
+import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
+import { serverBaseUrl } from './serverUrl'
 import {
+  addSharedBucketSighting,
   getApiKey,
   getHostname,
+  getServerPort,
   getSyncStatus,
+  setSyncErrorStatus,
   setSyncStatus,
 } from '../storage'
 
+// aw-client's heartbeat() drops the server's answer: the event as it is stored
+// now. Skipping its queue is safe, heartbeat.ts sends one at a time.
+class Client extends AWClient {
+  heartbeat(bucketId: string, pulsetime: number, event: IEvent): Promise<any> {
+    return this['send_heartbeat'](bucketId, pulsetime, event)
+  }
+}
+
 export const getClient = () =>
-  new AWClient('aw-client-web', { testing: config.isDevelopment })
+  new Client('aw-client-web', { testing: config.isDevelopment })
 
 export const loadApiKey = async (client: AWClient) => {
   client.token = await getApiKey()
+}
+
+/** Apply stored settings (API key, server port) before the client is used. */
+export const loadClientSettings = async (client: AWClient) => {
+  const port = await getServerPort()
+  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  client.apiURL = client.baseURL + '/api'
+  await loadApiKey(client)
 }
 
 // TODO: We might want to get the hostname somehow, maybe like this:
@@ -66,12 +86,55 @@ export async function detectHostname(client: AWClient) {
     })
 }
 
+/**
+ * The server only extends the latest event of a bucket. When a second browser
+ * profile writes to the same bucket, every heartbeat starts a new event of
+ * zero length and both profiles lose their time.
+ *
+ * So if a heartbeat that should have extended our last event became a new one,
+ * somebody else has written in between. (Asking for the latest event would be
+ * more direct, but the server doesn't let Firefox extensions read events.)
+ */
+async function checkSharedBucket(
+  stored: IEvent,
+  sentAt: Date,
+  pulsetime: number,
+  previous: Awaited<ReturnType<typeof getSyncStatus>>,
+) {
+  if (stored.timestamp.getTime() < sentAt.getTime() || !previous.heartbeat)
+    return
+  // Our last heartbeat never arrived, so there was nothing to extend.
+  if (previous.success === false) return
+  // After a pause or a restart, a new event is what should happen. And a page
+  // that changes its address and then its title within a moment starts an event
+  // that has no length yet, so there is nothing to extend either.
+  // Like the server, compare the times of the heartbeats, not of the answers.
+  const silence = sentAt.getTime() - new Date(previous.heartbeat).getTime()
+  if (silence < 1000 || silence > pulsetime * 1000) return
+
+  const { firstWarning } = await addSharedBucketSighting(sentAt)
+  if (firstWarning) {
+    emitNotification(
+      'Browser time is not being recorded',
+      'Two browsers or profiles are recording to the same place, so ActivityWatch counts neither. Click the ActivityWatch icon to see what to do.',
+    )
+  }
+}
+
+// The server answered and said no. Asking again gets the same answer, and
+// until the failure is stored the popup still says Connected.
+function isRefusal(err: unknown) {
+  const status = (err as { response?: { status?: number } })?.response?.status
+  return status === 401 || status === 403
+}
+
 export async function sendHeartbeat(
   client: AWClient,
   bucketId: string,
   timestamp: Date,
   data: IEvent['data'],
   pulsetime: number,
+  extendsLastEvent = false,
 ) {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
@@ -84,20 +147,27 @@ export async function sendHeartbeat(
       }),
     {
       retries: 3,
-      onFailedAttempt: () =>
-        ensureBucket(client, bucketId, hostname)
-          .then(() => {})
-          .catch(() => {}),
+      shouldRetry: (err) => !isRefusal(err),
+      onFailedAttempt: async (err) => {
+        if (isRefusal(err)) return
+        await ensureBucket(client, bucketId, hostname).catch(() => {})
+      },
     },
   )
-    .then(() => {
+    .then(async (stored: IEvent | void) => {
+      if (extendsLastEvent && stored) {
+        // The event was delivered: a failure here is not a server outage.
+        await checkSharedBucket(stored, timestamp, pulsetime, syncStatus).catch(
+          (err) => console.error('Failed to check the bucket:', err),
+        )
+      }
       if (syncStatus.success === false) {
         emitNotification(
           'Now connected again',
           'Connection to ActivityWatch server established again',
         )
       }
-      setSyncStatus(true)
+      setSyncStatus(true, timestamp)
     })
     .catch((err) => {
       // `undefined` is a fresh install with nothing stored yet: announce that
@@ -105,9 +175,13 @@ export async function sendHeartbeat(
       if (syncStatus.success !== false) {
         emitNotification(
           'Unable to send event to server',
-          'Please ensure that ActivityWatch is running',
+          isRefusal(err)
+            ? 'ActivityWatch refused this extension. Click the ActivityWatch icon to see what to do.'
+            : 'Please ensure that ActivityWatch is running',
         )
       }
+      // Before the success flag: the popup reads the status when the flag changes.
+      setSyncErrorStatus(err instanceof FetchError ? err.response.status : 0)
       setSyncStatus(false)
       return logHttpError(err)
     })

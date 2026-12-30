@@ -65,12 +65,16 @@ function start(): Controller | undefined {
       remembered.delete(remembered.keys().next().value!)
   }
 
-  // The longest title we wrote that the given one ends with. Text after our
-  // URL can't be told from a longer address, so that is not accepted here.
+  // The longest title we wrote that the given one ends with, e.g. behind an
+  // unread count, but not from the middle of a word: "Data - x" is not our
+  // "a - x". Text after our URL can't be told from a longer address, so that
+  // is not accepted here.
   const restoredTitle = (title: string): Written | null => {
     let found: Written | null = null
     for (const [ours, suffix] of remembered) {
-      if (title.endsWith(ours) && ours.length > (found?.title.length ?? 0))
+      if (!title.endsWith(ours)) continue
+      if (/[\p{L}\p{N}]$/u.test(title.slice(0, -ours.length))) continue
+      if (ours.length > (found?.title.length ?? 0))
         found = { title: ours, suffix }
     }
     return found

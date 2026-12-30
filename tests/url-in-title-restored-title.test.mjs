@@ -135,8 +135,10 @@ test('a title saved before switching to domain only loses the full URL', async (
 test('page text that contains an earlier title is kept', async () => {
     const page = await decorate(url, 'a', { domainOnly: true })
     page.set('New message')
-    page.set('Data - site.test/ report')
-    assert.equal(page.recorded(), 'Data - site.test/ report')
+    for (const own of ['Data - site.test/ report', 'Data - site.test/']) {
+        page.set(own)
+        assert.equal(page.recorded(), own)
+    }
 })
 
 test('excluding the page takes the URL off once', async () => {

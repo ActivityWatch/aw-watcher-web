@@ -23,6 +23,8 @@ const globals = globalThis as typeof globalThis & {
 const chrome = (globalThis as any).chrome
 
 const ORPHAN_CHECK_MS = 2000
+// How many of our own titles to remember, for pages that put one back.
+const MAX_REMEMBERED = 50
 
 function start(): Controller | undefined {
   if (chrome?.extension?.inIncognitoContext) return
@@ -54,12 +56,37 @@ function start(): Controller | undefined {
     }
   }
 
+  // Titles we wrote in this document, oldest first, with their suffix.
+  const remembered = new Map<string, string>()
+  const remember = ({ title, suffix }: Written) => {
+    remembered.delete(title)
+    remembered.set(title, suffix)
+    if (remembered.size > MAX_REMEMBERED)
+      remembered.delete(remembered.keys().next().value!)
+  }
+
+  // The longest title we wrote that the given one ends with. Text after our
+  // URL can't be told from a longer address, so that is not accepted here.
+  const restoredTitle = (title: string): Written | null => {
+    let found: Written | null = null
+    for (const [ours, suffix] of remembered) {
+      if (title.endsWith(ours) && ours.length > (found?.title.length ?? 0))
+        found = { title: ours, suffix }
+    }
+    return found
+  }
+
   // The page's own title. If the page built its current title from the one we
   // wrote (e.g. prefixing an unread count, or appending to it), put its own
-  // title back in place of ours. Anything else is page-authored, including
-  // text that happens to look like our suffix.
+  // title back in place of ours. Pages also save a title, show another and put
+  // the saved one back (blinking "New message" titles), so earlier ones count
+  // too. Anything else is page-authored, including text that happens to look
+  // like our suffix.
   const pageTitle = () => {
     const title = document.title
+    // First, because the last title can be the start of an earlier one.
+    const restored = restoredTitle(title)
+    if (restored) return title.slice(0, -restored.suffix.length)
     const written = lastWritten()
     if (!written || !title.includes(written.title)) return title
     const own = written.title.slice(0, -written.suffix.length)
@@ -86,6 +113,9 @@ function start(): Controller | undefined {
     const own = pageTitle()
     if (own !== document.title) document.title = own
     root.removeAttribute(WRITTEN_TITLE_ATTR)
+    // Our write above runs the observer once more, and the page's own title may
+    // look like one of ours. It must not lose text a second time.
+    remembered.clear()
   }
 
   const apply = () => {
@@ -115,10 +145,9 @@ function start(): Controller | undefined {
     }
     document.title = own + suffix
     // Read back, since the title getter normalizes whitespace.
-    root.setAttribute(
-      WRITTEN_TITLE_ATTR,
-      JSON.stringify({ title: document.title, suffix }),
-    )
+    const ours = { title: document.title, suffix }
+    root.setAttribute(WRITTEN_TITLE_ATTR, JSON.stringify(ours))
+    remember(ours)
   }
 
   const observer = new MutationObserver(apply)

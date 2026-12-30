@@ -11,8 +11,8 @@ see the browser window title from desktop window watchers. A change in the activ
 tab's audible state triggers a heartbeat.
 
 Grouped tabs can include optional `tab_group` (the group name, including an empty
-name) and `tab_group_color` fields. On Chrome, enable **Tab groups** in the
-extension settings; it asks for the optional `tabGroups` permission. The permission
+name) and `tab_group_color` fields. On Chrome, press **Record tab groups** in the
+extension settings (no Save needed); it asks for the optional `tabGroups` permission. The permission
 is not required, because Chrome turns an installed extension off when an update
 requires it, until the user accepts it. Ungrouped tabs and browsers without that API omit both fields. Group names and colors are sampled with each heartbeat, so renaming a
 group appears by the next normal heartbeat; moving a tab between groups also

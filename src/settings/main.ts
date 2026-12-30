@@ -41,7 +41,8 @@ import {
 let optionsReady = false
 
 // Optional on Chrome, because an update that requires it turns the installed
-// extension off. Having the permission is the setting: nothing else is stored.
+// extension off. Having the permission is the setting: nothing else is stored,
+// and the button grants or removes it at once, never through Save.
 // webextension-polyfill's types don't know the permission.
 const TAB_GROUPS_PERMISSION = {
   permissions: ['tabGroups'],
@@ -194,18 +195,6 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
           console.debug('Could not remove referrer permission:', error),
         )
     }
-    if (
-      canAskForTabGroups &&
-      !document.querySelector<HTMLInputElement>('#tabGroupsEnabled')?.checked
-    ) {
-      // A failure must not keep the other settings from being saved. The box
-      // is ticked again the next time the settings are opened.
-      await browser.permissions
-        .remove(TAB_GROUPS_PERMISSION)
-        .catch((error) =>
-          console.debug('Could not remove tab groups permission:', error),
-        )
-    }
     await setStripUrlPath(stripUrlPath)
     // Drop the last heartbeat and the shared-bucket warning only when the effective destination changes,
     // not when switching between blank and an explicit default port.
@@ -272,6 +261,30 @@ function requestOnTick(
     })
 }
 
+async function renderTabGroupsToggle(): Promise<void> {
+  const toggle = document.querySelector<HTMLButtonElement>('#tabGroupsToggle')
+  if (!toggle || !canAskForTabGroups) return
+  const granted = await browser.permissions.contains(TAB_GROUPS_PERMISSION)
+  toggle.textContent = granted
+    ? 'Stop recording tab groups'
+    : 'Record tab groups'
+  toggle.dataset.granted = String(granted)
+}
+
+// permissions.request() must be the first call in the click handler, so the
+// state is read from the button instead of awaited from the browser.
+async function toggleTabGroups(): Promise<void> {
+  const toggle = document.querySelector<HTMLButtonElement>('#tabGroupsToggle')
+  const granted = toggle?.dataset.granted === 'true'
+  try {
+    if (granted) await browser.permissions.remove(TAB_GROUPS_PERMISSION)
+    else await browser.permissions.request(TAB_GROUPS_PERMISSION)
+  } catch (error) {
+    console.error('Failed to change the tab groups permission:', error)
+  }
+  await renderTabGroupsToggle()
+}
+
 async function restoreOptions(): Promise<void> {
   try {
     // Before the first heartbeat nothing is stored yet (on Firefox, until
@@ -321,13 +334,7 @@ async function restoreOptions(): Promise<void> {
         (await browser.permissions.contains(getReferrerPermissions()))
     }
 
-    const tabGroupsInput =
-      document.querySelector<HTMLInputElement>('#tabGroupsEnabled')
-    if (tabGroupsInput && canAskForTabGroups) {
-      tabGroupsInput.checked = await browser.permissions.contains(
-        TAB_GROUPS_PERMISSION,
-      )
-    }
+    await renderTabGroupsToggle()
 
     const stripUrlPathInput =
       document.querySelector<HTMLInputElement>('#stripUrlPath')
@@ -462,8 +469,8 @@ document
     requestOnTick(e, getReferrerPermissions()),
   )
 document
-  .querySelector('#tabGroupsEnabled')
-  ?.addEventListener('change', (e) => requestOnTick(e, TAB_GROUPS_PERMISSION))
+  .querySelector('#tabGroupsToggle')
+  ?.addEventListener('click', () => void toggleTabGroups())
 // A rejected port sets a custom validity error; clear it on edit, or the
 // browser keeps blocking submit before saveOptions can run again.
 document

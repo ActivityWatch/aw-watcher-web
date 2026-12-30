@@ -106,15 +106,13 @@
       </div>
 
       <div id="tabGroupsOption">
-        <label for="tabGroupsEnabled">
-          <strong>Tab groups:</strong>
-        </label>
-
-        <input type="checkbox" id="tabGroupsEnabled" name="tabGroupsEnabled" />
+        <strong>Tab groups:</strong>
+        <button type="button" id="tabGroupsToggle">Record tab groups</button>
         <small
           >Record the name and color of the tab's group, as
           <code>data.tab_group</code> and <code>data.tab_group_color</code>. Off
-          by default; enabling it asks for permission to read tab groups.</small
+          by default; it takes effect at once, without Save, and Chrome asks you
+          to allow reading tab groups.</small
         >
       </div>
 

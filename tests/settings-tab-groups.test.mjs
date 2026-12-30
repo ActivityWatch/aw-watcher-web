@@ -1,4 +1,5 @@
-// The "Tab groups" setting is the optional permission itself. Runs the real
+// The "Tab groups" setting is the optional permission itself, granted or
+// removed by a button at once (Save has nothing to do with it). Runs the real
 // settings page script against an in-memory permission store.
 //
 // Run with: node --test tests/settings-tab-groups.test.mjs
@@ -60,6 +61,7 @@ async function openSettings({
             checked: false,
             hidden: false,
             style: {},
+            dataset: {},
             options: [],
             classList: { add() {}, remove() {} },
             setCustomValidity() {},
@@ -71,7 +73,7 @@ async function openSettings({
     for (const selector of [
         '#browser',
         '#hostname',
-        '#tabGroupsEnabled',
+        '#tabGroupsToggle',
         '#tabGroupsOption',
         'button[type="submit"]',
         'form',
@@ -118,14 +120,13 @@ async function openSettings({
     })
     document.emit('DOMContentLoaded')
     await settled()
-    const box = nodes['#tabGroupsEnabled']
+    const button = nodes['#tabGroupsToggle']
     return {
         state,
-        box,
+        button,
         option: nodes['#tabGroupsOption'],
-        async tick(checked) {
-            box.checked = checked
-            box.emit('change', { target: box })
+        async click() {
+            button.emit('click', {})
             await settled()
         },
         async save() {
@@ -139,39 +140,46 @@ async function openSettings({
     }
 }
 
-test('Chrome: ticking asks, and saving keeps the permission', async () => {
+test('Chrome: the button asks, and its label follows the permission', async () => {
     const page = await openSettings({ target: 'chrome' })
-    assert.equal(page.box.checked, false)
-    await page.tick(true)
-    await page.save()
+    assert.equal(page.button.textContent, 'Record tab groups')
+    await page.click()
     assert.equal(page.state.requests, 1)
-    assert.equal(page.state.granted, true)
+    assert.equal(page.state.granted, true, 'granted without Save')
+    assert.equal(page.button.textContent, 'Stop recording tab groups')
 })
 
-test('Chrome: a refusal unticks the box', async () => {
+test('Chrome: a refusal leaves it off', async () => {
     const page = await openSettings({ target: 'chrome', answer: false })
-    await page.tick(true)
-    assert.equal(page.box.checked, false)
-})
-
-test('Chrome: unticking and saving gives the permission back', async () => {
-    const page = await openSettings({ target: 'chrome', granted: true })
-    assert.equal(page.box.checked, true)
-    await page.tick(false)
-    assert.equal(page.state.granted, true, 'nothing changes before Save')
-    await page.save()
+    await page.click()
     assert.equal(page.state.granted, false)
+    assert.equal(page.button.textContent, 'Record tab groups')
 })
 
-test('Chrome: the other settings are saved if the removal fails', async () => {
+test('Chrome: stopping removes the permission at once', async () => {
+    const page = await openSettings({ target: 'chrome', granted: true })
+    assert.equal(page.button.textContent, 'Stop recording tab groups')
+    await page.click()
+    assert.equal(page.state.granted, false, 'removed without Save')
+    assert.equal(page.button.textContent, 'Record tab groups')
+})
+
+test('Chrome: a failed removal is caught and the label stays true', async () => {
     const page = await openSettings({
         target: 'chrome',
         granted: true,
         removable: false,
     })
-    await page.tick(false)
-    await page.save()
+    await page.click()
     assert.equal(page.state.removals, 1)
+    assert.equal(page.button.textContent, 'Stop recording tab groups')
+})
+
+test('Chrome: saving never touches the permission', async () => {
+    const page = await openSettings({ target: 'chrome', granted: true })
+    await page.save()
+    assert.equal(page.state.removals, 0)
+    assert.equal(page.state.granted, true)
 })
 
 for (const target of ['firefox', 'safari']) {

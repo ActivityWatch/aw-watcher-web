@@ -141,6 +141,11 @@ test('page text that contains an earlier title is kept', async () => {
     }
 })
 
+const excluded = {
+    captureExclusions: { hostnames: ['site.test'], urlPrefixes: [] },
+}
+const included = { captureExclusions: { hostnames: [], urlPrefixes: [] } }
+
 test('excluding the page takes the URL off once', async () => {
     const page = await decorate(url, 'Report - site.test/', {
         domainOnly: true,
@@ -148,8 +153,18 @@ test('excluding the page takes the URL off once', async () => {
     const saved = page.document.title
     page.set('Report')
     page.set(saved)
-    await page.store({
-        captureExclusions: { hostnames: ['site.test'], urlPrefixes: [] },
-    })
+    await page.store(excluded)
     assert.equal(page.document.title, 'Report - site.test/')
+    await page.store(included)
+    assert.equal(page.recorded(), 'Report - site.test/')
+})
+
+test('an excluded page cannot put the URL back with a saved title', async () => {
+    const page = await decorate(url, 'Chat')
+    const saved = page.document.title
+    await page.store(excluded)
+    assert.equal(page.document.title, 'Chat')
+    page.set('New message')
+    page.set(saved)
+    assert.equal(page.document.title, 'Chat')
 })

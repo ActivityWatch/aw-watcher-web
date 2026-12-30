@@ -80,6 +80,11 @@ function start(): Controller | undefined {
     return found
   }
 
+  // The title restoreTitle() left. Our write there runs the observer once more,
+  // and the page's own title may look like one of ours, so it must not lose
+  // text a second time.
+  let cleaned: string | undefined
+
   // The page's own title. If the page built its current title from the one we
   // wrote (e.g. prefixing an unread count, or appending to it), put its own
   // title back in place of ours. Pages also save a title, show another and put
@@ -88,6 +93,7 @@ function start(): Controller | undefined {
   // like our suffix.
   const pageTitle = () => {
     const title = document.title
+    if (title === cleaned) return title
     // First, because the last title can be the start of an earlier one.
     const restored = restoredTitle(title)
     if (restored) return title.slice(0, -restored.suffix.length)
@@ -117,9 +123,7 @@ function start(): Controller | undefined {
     const own = pageTitle()
     if (own !== document.title) document.title = own
     root.removeAttribute(WRITTEN_TITLE_ATTR)
-    // Our write above runs the observer once more, and the page's own title may
-    // look like one of ours. It must not lose text a second time.
-    remembered.clear()
+    cleaned = document.title
   }
 
   const apply = () => {
@@ -152,6 +156,7 @@ function start(): Controller | undefined {
     const ours = { title: document.title, suffix }
     root.setAttribute(WRITTEN_TITLE_ATTR, JSON.stringify(ours))
     remember(ours)
+    cleaned = undefined
   }
 
   const observer = new MutationObserver(apply)

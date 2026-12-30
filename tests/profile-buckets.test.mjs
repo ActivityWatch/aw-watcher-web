@@ -152,6 +152,17 @@ test('a named profile never shares a bucket with another hostname', async () => 
     assert.equal(new Set(ids).size, 3)
 })
 
+test('the settings page refuses a hostname that looks like a named profile', () => {
+    const { document } = parseHTML(
+        readFileSync('src/settings/index.html', 'utf8'),
+    )
+    const pattern = document.querySelector('#hostname').getAttribute('pattern')
+    // Browsers match the whole value, in the v mode.
+    const allowed = new RegExp(`^(?:${pattern})$`, 'v')
+    assert.ok(allowed.test('my-pc.local'))
+    assert.ok(!allowed.test('pc~Work'))
+})
+
 test('moving to an excluded page closes the event in the bucket of the profile', async () => {
     const { tab, sent, beat } = setup({
         hostname: 'pc',

@@ -292,12 +292,12 @@ const INJECTION_TIMEOUT_MS = 1000
  * timed-out capture. `injectImmediately` keeps this path rare, and the marker
  * path (`readOriginalTitle`) preserves such text exactly.
  */
-function stripWrittenSuffix(title: string, url: string): string {
+function stripRecognisedSuffix(title: string, url: string): string | undefined {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return title
+    return undefined
   }
   parsed.username = ''
   parsed.password = ''
@@ -323,7 +323,11 @@ function stripWrittenSuffix(title: string, url: string): string {
       }
     }
   }
-  return title
+  return undefined
+}
+
+function stripWrittenSuffix(title: string, url: string): string {
+  return stripRecognisedSuffix(title, url) ?? title
 }
 
 function bounded<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -359,7 +363,11 @@ export async function originalTitle(
     // domain-only mode) while splitting the event against stripped samples.
     // Strip a suffix we can recognise locally instead of dropping the sample.
     if (results === undefined) return stripWrittenSuffix(title, url)
-    if (results[0]?.result === null) return stripWrittenSuffix(title, url)
+    // Navigated away before the read ran: only recover the title when we
+    // recognise and strip our own suffix for `url`. Reject unmatched
+    // samples (`undefined`) rather than returning them unchanged, which
+    // could leak a stale URL suffix from an earlier SPA snapshot.
+    if (results[0]?.result === null) return stripRecognisedSuffix(title, url)
     return typeof results[0]?.result === 'string'
       ? results[0].result
       : undefined

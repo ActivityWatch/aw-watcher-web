@@ -840,3 +840,33 @@ test('#341: a 4096-char truncated full-URL title still strips the suffix after n
     assert.equal(truncated.length, 4096)
     assert.equal(await page.original(truncated, longUrl), 'One')
 })
+
+test('#341: a mismatched SPA navigation snapshot with an unrecognised suffix is rejected', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/secret?token=abc',
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    page.location.href = 'https://two.test/'
+    assert.equal(
+        await page.original(
+            'One - https://one.test/secret?token=abc',
+            'https://one.test/next',
+        ),
+        undefined,
+    )
+})
+
+test('#341: a navigated-away snapshot with no recognised suffix is rejected', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/page',
+        title: 'Plain Title',
+        domainOnly: false,
+    })
+    page.location.href = 'https://two.test/'
+    assert.equal(
+        await page.original('Plain Title', 'https://one.test/page'),
+        undefined,
+    )
+})

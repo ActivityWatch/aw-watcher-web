@@ -121,10 +121,14 @@ async function checkSharedBucket(
   }
 }
 
+function httpStatus(err: unknown) {
+  return (err as { response?: { status?: number } })?.response?.status
+}
+
 // The server answered and said no. Asking again gets the same answer, and
 // until the failure is stored the popup still says Connected.
 function isRefusal(err: unknown) {
-  const status = (err as { response?: { status?: number } })?.response?.status
+  const status = httpStatus(err)
   return status === 401 || status === 403
 }
 
@@ -153,7 +157,7 @@ export async function sendHeartbeat(
         if (isRefusal(err)) return
         await ensureBucket(client, bucketId, hostname)
           .then(() => {
-            bucketCreated = true
+            if (httpStatus(err) === 404) bucketCreated = true
           })
           .catch(() => {})
       },

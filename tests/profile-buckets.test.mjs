@@ -282,3 +282,82 @@ test('first heartbeat to a newly created profile bucket does not record a shared
     assert.ok(buckets.has('aw-watcher-web-chrome_pc~Work'))
     assert.equal(state.sharedBucket, undefined)
 })
+
+test('a transient retry failure on an existing bucket still records a shared-bucket sighting', async () => {
+    const now = new Date()
+    const previousBeat = new Date(now.getTime() - 5000).toISOString()
+    const state = {
+        enabled: true,
+        browserName: 'chrome',
+        hostname: 'pc',
+        lastSyncSuccess: true,
+        lastHeartbeat: previousBeat,
+        heartbeatData: {
+            url: 'https://example.com/',
+            title: 'Example',
+            audible: false,
+            incognito: false,
+            tabCount: 1,
+        },
+        heartbeatDataAt: previousBeat,
+    }
+    const tab = {
+        id: 1,
+        active: true,
+        incognito: false,
+        audible: false,
+        url: 'https://example.com/',
+        title: 'Example',
+    }
+    const browser = {
+        storage: {
+            local: {
+                get: async (keys) =>
+                    Object.fromEntries(
+                        [keys]
+                            .flat()
+                            .filter((key) => key in state)
+                            .map((key) => [key, state[key]]),
+                    ),
+                set: async (items) => void Object.assign(state, items),
+                remove: async (key) => void delete state[key],
+                onChanged: { addListener() {} },
+            },
+            onChanged: { addListener() {} },
+        },
+        tabs: { query: async () => [tab], get: async () => tab },
+        windows: { getLastFocused: async () => ({ id: 1, focused: true }) },
+        runtime: { getURL: (path) => path },
+    }
+    const mocks = {
+        'webextension-polyfill': browser,
+        'aw-client': {
+            AWClient: class {},
+            FetchError: class extends Error {},
+        },
+        'p-retry': async (fn, opts) => {
+            try {
+                return await fn()
+            } catch (err) {
+                if (opts?.onFailedAttempt) await opts.onFailedAttempt(err)
+                return await fn()
+            }
+        },
+    }
+    const heartbeat = loadModule('src/background/heartbeat.ts', mocks, {
+        TextEncoder,
+        navigator,
+    })
+    let attempts = 0
+    const awClient = {
+        ensureBucket: async () => {},
+        heartbeat: async (_bucketId, _pulsetime, event) => {
+            attempts += 1
+            if (attempts === 1) throw new Error('ETIMEDOUT')
+            return event
+        },
+    }
+    await heartbeat.sendInitialHeartbeat(awClient)
+    assert.equal(attempts, 2)
+    assert.equal(state.sharedBucket?.seen?.length, 1)
+})

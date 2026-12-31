@@ -196,3 +196,89 @@ test("the popup asks for the time in this profile's bucket", async () => {
         assert.ok(queries[0].includes(`query_bucket("${bucket}")`))
     }
 })
+
+test('first heartbeat to a newly created profile bucket does not record a shared-bucket sighting', async () => {
+    const now = new Date()
+    const previousBeat = new Date(now.getTime() - 5000).toISOString()
+    const state = {
+        enabled: true,
+        browserName: 'chrome',
+        hostname: 'pc',
+        profileName: 'Work',
+        lastSyncSuccess: true,
+        lastHeartbeat: previousBeat,
+        heartbeatData: {
+            url: 'https://example.com/',
+            title: 'Example',
+            audible: false,
+            incognito: false,
+            tabCount: 1,
+            profile: 'Work',
+        },
+        heartbeatDataAt: previousBeat,
+    }
+    const tab = {
+        id: 1,
+        active: true,
+        incognito: false,
+        audible: false,
+        url: 'https://example.com/',
+        title: 'Example',
+    }
+    const browser = {
+        storage: {
+            local: {
+                get: async (keys) =>
+                    Object.fromEntries(
+                        [keys]
+                            .flat()
+                            .filter((key) => key in state)
+                            .map((key) => [key, state[key]]),
+                    ),
+                set: async (items) => void Object.assign(state, items),
+                remove: async (key) => void delete state[key],
+                onChanged: { addListener() {} },
+            },
+            onChanged: { addListener() {} },
+        },
+        tabs: { query: async () => [tab], get: async () => tab },
+        windows: { getLastFocused: async () => ({ id: 1, focused: true }) },
+        runtime: { getURL: (path) => path },
+    }
+    const mocks = {
+        'webextension-polyfill': browser,
+        'aw-client': {
+            AWClient: class {},
+            FetchError: class extends Error {},
+        },
+        'p-retry': async (fn, opts) => {
+            try {
+                return await fn()
+            } catch (err) {
+                if (opts?.onFailedAttempt) await opts.onFailedAttempt(err)
+                return await fn()
+            }
+        },
+    }
+    const heartbeat = loadModule('src/background/heartbeat.ts', mocks, {
+        TextEncoder,
+        navigator,
+    })
+    const buckets = new Set()
+    const awClient = {
+        ensureBucket: async (bucketId) => {
+            buckets.add(bucketId)
+        },
+        heartbeat: async (bucketId, _pulsetime, event) => {
+            if (!buckets.has(bucketId)) {
+                const err = new Error('Not Found')
+                err.response = { status: 404 }
+                throw err
+            }
+            return event
+        },
+    }
+    await heartbeat.sendInitialHeartbeat(awClient)
+    assert.ok(buckets.has('aw-watcher-web-chrome_pc~Work'))
+    assert.equal(state.sharedBucket, undefined)
+})

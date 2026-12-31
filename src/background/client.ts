@@ -138,6 +138,7 @@ export async function sendHeartbeat(
 ) {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
+  let bucketCreated = false
   return retry(
     () =>
       client.heartbeat(bucketId, pulsetime, {
@@ -150,12 +151,16 @@ export async function sendHeartbeat(
       shouldRetry: (err) => !isRefusal(err),
       onFailedAttempt: async (err) => {
         if (isRefusal(err)) return
-        await ensureBucket(client, bucketId, hostname).catch(() => {})
+        await ensureBucket(client, bucketId, hostname)
+          .then(() => {
+            bucketCreated = true
+          })
+          .catch(() => {})
       },
     },
   )
     .then(async (stored: IEvent | void) => {
-      if (extendsLastEvent && stored) {
+      if (extendsLastEvent && !bucketCreated && stored) {
         // The event was delivered: a failure here is not a server outage.
         await checkSharedBucket(stored, timestamp, pulsetime, syncStatus).catch(
           (err) => console.error('Failed to check the bucket:', err),

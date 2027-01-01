@@ -241,23 +241,21 @@ export function emitNotification(title: string, message: string) {
 export const getBrowser = async (): Promise<string> => {
   const storedName = await getBrowserName()
   if (storedName) {
-    const detectedName = detectBrowser()
-    // Before the Edge check above, Edge's UA (which contains 'Chrome') was
-    // auto-detected as 'chrome' and persisted, so existing Edge installs keep
-    // writing to the Chrome bucket. Repair that stale automatic choice, but
-    // never override a name the user picked explicitly in the settings page.
-    if (
-      storedName === 'chrome' &&
-      detectedName === 'edge' &&
-      !(await getBrowserNameUserSelected())
-    ) {
-      await setBrowserName(detectedName)
-      return detectedName
+    // Edge (before 0.6.1) and Vivaldi were auto-detected as 'chrome', and that
+    // name was persisted, so existing installs keep writing to the Chrome
+    // bucket. Repair that stale automatic choice, but never override a name
+    // the user picked explicitly in the settings page.
+    if (storedName === 'chrome' && !(await getBrowserNameUserSelected())) {
+      const detectedName = await detectBrowserName()
+      if (detectedName === 'edge' || detectedName === 'vivaldi') {
+        await setBrowserName(detectedName)
+        return detectedName
+      }
     }
     return storedName
   }
 
-  let browserName = detectBrowser()
+  let browserName = await detectBrowserName()
   // Refine Firefox-family detection so forks like Zen get their own bucket.
   if (browserName === 'firefox') {
     browserName = await refineFirefoxFork()
@@ -267,7 +265,25 @@ export const getBrowser = async (): Promise<string> => {
   return browserName
 }
 
-// FIXME: Detect Vivaldi? It seems to be intentionally impossible
+// Vivaldi claims to be Chrome in its user agent and its client hints. But it
+// adds a field of its own, vivExtData, to the windows that extensions see.
+const isVivaldi = async (): Promise<boolean> => {
+  try {
+    const windows = await browser.windows.getAll()
+    return windows.some((window) => 'vivExtData' in window)
+  } catch (e) {
+    console.debug('Could not look for Vivaldi windows', e)
+    return false
+  }
+}
+
+const detectBrowserName = async (): Promise<string> => {
+  const browserName = detectBrowser()
+  return browserName === 'chrome' && (await isVivaldi())
+    ? 'vivaldi'
+    : browserName
+}
+
 export const detectBrowser = () => {
   if ((navigator as any).brave?.isBrave()) {
     return 'brave'

@@ -329,6 +329,57 @@ test('a backlogged tab activation carries the tab as it was when activated', asy
     assert.equal(atT1[0].data.title, 'B')
 })
 
+test('a backlogged tab update carries the tab count from event time', async () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z')
+    mock.timers.enable({ apis: ['Date'], now: T0 })
+
+    const a = makeTab({ id: 1, url: 'https://a.test/', title: 'A' })
+    const b = makeTab({ id: 2, url: 'https://b.test/', title: 'B' })
+    browser.state.tabs = [a, b]
+    browser.state.activeTabId = a.id
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+
+    const gate = deferred()
+    client.hooks.beforeSend = async () => {
+        client.hooks.beforeSend = undefined
+        await gate.promise
+    }
+
+    mock.timers.setTime(T0 + 60_000)
+    const alarm = heartbeat.heartbeatAlarmListener(CLIENT)({
+        name: 'heartbeat',
+    })
+    await tick() // alarm now stuck inside sendHeartbeat
+
+    const T1 = T0 + 70_000
+    mock.timers.setTime(T1)
+    a.url = 'https://a.test/2'
+    a.title = 'A2'
+    const updated = heartbeat.tabUpdatedListener(CLIENT)(
+        a.id,
+        { url: a.url, title: a.title },
+        a,
+    )
+    await tick()
+
+    // A new tab opens after the update; the queued heartbeat must keep the old count.
+    browser.state.tabs.push(
+        makeTab({ id: 3, url: 'https://c.test/', title: 'C' }),
+    )
+
+    gate.resolve()
+    await Promise.all([alarm, updated])
+
+    const atT1 = client.sent.filter((e) => e.timestamp.getTime() === T1)
+    assert.equal(atT1.length, 1)
+    assert.equal(atT1[0].data.url, 'https://a.test/2')
+    assert.equal(
+        atT1[0].data.tabCount,
+        2,
+        'tab update heartbeat must keep the tab count from event time',
+    )
+})
+
 test('backlogged audio changes count only for the tab active at the time', async () => {
     mock.timers.enable({ apis: ['Date'], now: 1000 })
     // Both tabs are selected in their own windows. Only A's window is current.

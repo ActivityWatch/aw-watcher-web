@@ -668,18 +668,20 @@ export const tabUpdatedListener =
 
     const titleContext = getTitleContext(tabId)
 
-    // Resolve foreground eligibility at event time, even if a send holds the queue.
+    // Resolve foreground eligibility and tab count at event time, even if a
+    // send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
-    // A paused event can be dropped without ever awaiting this lookup.
+    const tabCount = getTabs().then((tabs) => tabs.length)
+    // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
+    tabCount.catch(() => undefined)
     await queueHeartbeat(async () => {
       if ((await activeTabId) !== tabId) return
       // An update queued before this one may have been sent in the meantime.
       if (limited && throttled()) return
 
-      const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update')
-      const sent = await heartbeat(client, tabSnapshot, tabs.length, now)
+      const sent = await heartbeat(client, tabSnapshot, await tabCount, now)
       // Only a title that was sent holds back the next ones. An update without
       // a title, or while paused, must not suppress the real title (#306).
       if (titleOnly && sent)

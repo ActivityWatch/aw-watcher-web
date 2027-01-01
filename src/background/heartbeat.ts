@@ -302,12 +302,17 @@ function formatHeartbeatLogData(data: IEvent['data']) {
     .join(', ')
 }
 
+// When this browser was last known to have focus.
+let focusSeenAt: Date | undefined
+
 // Whether a window of this browser has keyboard focus. Undefined where nothing
 // can tell: Firefox for Android has no windows API, and the call fails while no
 // window is open.
 async function getBrowserFocused(): Promise<boolean | undefined> {
   try {
-    return (await browser.windows?.getLastFocused())?.focused
+    const focused = (await browser.windows?.getLastFocused())?.focused
+    if (focused) focusSeenAt = new Date()
+    return focused
   } catch (e) {
     console.debug('Could not ask for the focused window', e)
     return undefined
@@ -352,6 +357,16 @@ async function heartbeat(
   }
 
   const exclusions = await getCaptureExclusions()
+  const previousData = await getHeartbeatData(now)
+  // A loss of focus is noticed late. Record it from when focus was last seen,
+  // so that no focused time is added that may not have happened.
+  if (
+    previousData?.focused &&
+    focused === false &&
+    focusSeenAt &&
+    focusSeenAt < now
+  )
+    now = focusSeenAt
   if (isCaptureExcluded(tab.url, exclusions)) {
     // Close the previous event before the gap. Without this, the last
     // heartbeat for the permitted page stays at its previous timestamp and
@@ -365,11 +380,9 @@ async function heartbeat(
     // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
     // `last.duration = timestamp - last.timestamp` (see
     // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
-    // `now - 1` therefore ends the permitted event one millisecond before the
-    // switch; the window never extends it into the excluded interval. Passing
-    // 0 here would make the merge fail and insert a duplicate zero-duration
-    // event instead.
-    const previousData = await getHeartbeatData(now)
+    // `now - 1` therefore ends the permitted event before the switch; the
+    // window never extends it into the excluded interval. Passing 0 here would
+    // make the merge fail and insert a duplicate zero-duration event instead.
     // Persist the gap before network work: a failed close must not leave the
     // old page available to replay across later excluded samples. Even a
     // return to the same URL must start a fresh pulse.
@@ -443,7 +456,6 @@ async function heartbeat(
     data.tab_group = group.title
     data.tab_group_color = group.color
   }
-  const previousData = await getHeartbeatData(now)
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
   // What the server holds. If a setting changed it below, the next heartbeat
@@ -594,10 +606,11 @@ export const tabActivatedListener =
 const FOCUS_SETTLE_MS = 200
 let focusTimer: ReturnType<typeof setTimeout> | undefined
 
-// The event is only a reason to sample now: what to record is asked for then. It
-// does not always come (Brave, when the app is hidden), which checkFocus makes up
-// for.
+// What to record is asked for once the focus has settled, but a loss happened by
+// the time the event arrived. The event does not always come (Brave, when the app
+// is hidden), which checkFocus makes up for.
 export const windowFocusChangedListener = (client: AWClient) => () => {
+  focusSeenAt = new Date()
   clearTimeout(focusTimer)
   focusTimer = setTimeout(() => {
     sendActiveTabHeartbeat(client, 'focus change').catch((err) =>

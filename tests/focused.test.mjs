@@ -136,14 +136,16 @@ test('when asking for the window fails the field is left out', async (t) => {
 test('a change of focus alone ends the event and starts a new one', async (t) => {
     const w = setup(t)
     await w.alarm()
+    w.at(25_000)
+    await w.heartbeat.checkFocus({})
     w.at(30_000)
     w.focused = false
     await w.alarm()
     w.at(60_000)
     await w.alarm()
     assert.deepEqual(w.spans(), [
-        [true, 0, 29_999],
-        [false, 30_000, 60_000],
+        [true, 0, 24_999],
+        [false, 25_000, 60_000],
     ])
 })
 
@@ -184,7 +186,7 @@ async function settle(t) {
     await flush()
 }
 
-test('a focus event records the change without waiting for the alarm', async (t) => {
+test('a focus event records a loss as of its arrival, without waiting for the alarm', async (t) => {
     const w = setup(t)
     const onFocusChanged = w.heartbeat.windowFocusChangedListener({})
     await w.alarm()
@@ -193,8 +195,8 @@ test('a focus event records the change without waiting for the alarm', async (t)
     onFocusChanged()
     await settle(t)
     assert.deepEqual(w.spans(), [
-        [true, 0, 10_199],
-        [false, 10_200, 10_200],
+        [true, 0, 9_999],
+        [false, 10_000, 10_000],
     ])
 })
 
@@ -235,8 +237,8 @@ test('the background records the focus from startup and at each focus event', as
     await w.api.windows.onFocusChanged.emit(-1)
     await settle(t)
     assert.deepEqual(w.spans(), [
-        [true, 0, 10_199],
-        [false, 10_200, 10_200],
+        [true, 0, 9_999],
+        [false, 10_000, 10_000],
     ])
 })
 
@@ -248,10 +250,12 @@ async function keepAlive(w) {
 
 test('a change of focus no event reported is recorded at the next keep-alive', async (t) => {
     const w = await startBackground(t)
-    // Hidden from 5 to 55 s, which the alarm at 60 s alone would miss.
+    // Hidden from 7 to 55 s, which the alarm at 60 s alone would miss.
     w.at(5_000)
+    await keepAlive(w)
+    w.at(7_000)
     w.focused = false
-    w.at(20_000)
+    w.at(10_000)
     await keepAlive(w)
     w.at(40_000)
     await keepAlive(w)
@@ -259,12 +263,58 @@ test('a change of focus no event reported is recorded at the next keep-alive', a
     w.focused = true
     w.at(60_000)
     await keepAlive(w)
+    // The loss counts from when focus was last seen, a gain from its sample.
     assert.deepEqual(w.spans(), [
-        [true, 0, 19_999],
-        [false, 20_000, 59_999],
+        [true, 0, 4_999],
+        [false, 5_000, 59_999],
         [true, 60_000, 60_000],
     ])
     assert.equal(w.sends.length, 5)
+})
+
+// Focus is seen at 5 s, lost at 7 s, and a tab event comes before the next check.
+async function loseFocusBeforeTabEvent(t) {
+    const w = await startBackground(t)
+    w.at(5_000)
+    await keepAlive(w)
+    w.at(7_000)
+    w.focused = false
+    w.at(8_000)
+    return w
+}
+
+async function activate(w, id) {
+    w.tab = w.page(id)
+    await w.api.tabs.onActivated.emit({ tabId: id })
+    await flush()
+}
+
+for (const [kind, change] of [
+    [
+        'title update',
+        async (w) => {
+            w.tab.title = 'new'
+            await w.api.tabs.onUpdated.emit(1, { title: 'new' }, w.tab)
+            await flush()
+        },
+    ],
+    ['tab activation', (w) => activate(w, 2)],
+]) {
+    test(`a loss found by a ${kind} counts from when focus was last seen`, async (t) => {
+        const w = await loseFocusBeforeTabEvent(t)
+        await change(w)
+        assert.deepEqual(w.spans(), [
+            [true, 0, 4_999],
+            [false, 5_000, 5_000],
+        ])
+    })
+}
+
+test('a loss found on an excluded page closes the event where focus was last seen', async (t) => {
+    const w = await loseFocusBeforeTabEvent(t)
+    w.state.captureExclusions = { hostnames: ['2.test'], urlPrefixes: [] }
+    await activate(w, 2)
+    assert.deepEqual(w.spans(), [[true, 0, 4_999]])
 })
 
 test('the offscreen document gets each change of focus recorded within 5 s', async (t) => {

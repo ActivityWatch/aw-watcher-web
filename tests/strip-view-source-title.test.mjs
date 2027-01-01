@@ -32,7 +32,7 @@ async function record(tabs, { exclusions = {}, strip = false } = {}) {
             },
             './helpers': {
                 getActiveWindowTab: async () => current,
-                getTabs: async () => [current],
+                getTabCount: async () => 1,
                 getTabGroup: async () => undefined,
                 sanitizeUrl: loadModule('src/background/helpers.ts', {
                     'webextension-polyfill': {},

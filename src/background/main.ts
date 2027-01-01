@@ -14,6 +14,7 @@ import {
   loadClientSettings,
   trackHostnameLookup,
 } from './client'
+import { trackTabCount } from './helpers'
 import { setupUrlInTitle } from './urlInTitle'
 import { getIsConsentRequired, installAction } from './consent'
 import {
@@ -102,6 +103,7 @@ const titlesReady = restoreTabTitles(browser.storage.session)
 const ready = Promise.all([clientReady, consentReady, titlesReady])
 
 console.debug('Creating alarms and tab listeners')
+trackTabCount()
 browser.alarms.create(config.heartbeat.alarmName, {
   periodInMinutes: Math.floor(config.heartbeat.intervalInSeconds / 60),
 })

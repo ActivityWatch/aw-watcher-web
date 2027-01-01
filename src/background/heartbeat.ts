@@ -2,9 +2,9 @@ import browser from 'webextension-polyfill'
 import {
   getActiveWindowTab,
   getTab,
+  getTabCount,
   getTabGroup,
   getTabReferrer,
-  getTabs,
   sanitizeUrl,
 } from './helpers'
 import config from '../config'
@@ -489,7 +489,9 @@ function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
 function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
   const lookup = Promise.all([
     tab.then((t) => (t ? snapshotTab(t) : undefined)),
-    getTabs().then((tabs) => tabs.length),
+    // After the tab's own lookup, so that tabs closing together with it are
+    // counted out: a number from halfway would make an event of its own.
+    tab.then(getTabCount),
   ])
   // Awaited inside the queued task; avoid an unhandled rejection until then.
   lookup.catch(() => undefined)
@@ -517,12 +519,12 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
   const now = new Date()
   await queueHeartbeat(async () => {
     const activeWindowTab = await getActiveWindowTab()
-    const tabs = await getTabs()
+    const tabCount = await getTabCount()
     console.debug('Sending initial heartbeat')
     await heartbeat(
       client,
       activeWindowTab && snapshotTab(activeWindowTab),
-      tabs.length,
+      tabCount,
       now,
     )
   })
@@ -671,7 +673,7 @@ export const tabUpdatedListener =
     // Resolve foreground eligibility and tab count at event time, even if a
     // send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
-    const tabCount = getTabs().then((tabs) => tabs.length)
+    const tabCount = activeTabId.then(getTabCount)
     // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
     tabCount.catch(() => undefined)

@@ -360,13 +360,13 @@ async function heartbeat(
   const previousData = await getHeartbeatData(now)
   // A loss of focus is noticed late. Record it from when focus was last seen,
   // so that no focused time is added that may not have happened.
-  if (
+  const changedAt =
     previousData?.focused &&
     focused === false &&
     focusSeenAt &&
     focusSeenAt < now
-  )
-    now = focusSeenAt
+      ? focusSeenAt
+      : now
   if (isCaptureExcluded(tab.url, exclusions)) {
     // Close the previous event before the gap. Without this, the last
     // heartbeat for the permitted page stays at its previous timestamp and
@@ -380,7 +380,7 @@ async function heartbeat(
     // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
     // `last.duration = timestamp - last.timestamp` (see
     // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
-    // `now - 1` therefore ends the permitted event before the switch; the
+    // `changedAt - 1` therefore ends the permitted event before the switch; the
     // window never extends it into the excluded interval. Passing 0 here would
     // make the merge fail and insert a duplicate zero-duration event instead.
     // Persist the gap before network work: a failed close must not leave the
@@ -395,7 +395,7 @@ async function heartbeat(
       await sendHeartbeat(
         client,
         await getBucketId(),
-        new Date(now.getTime() - 1),
+        new Date(changedAt.getTime() - 1),
         previousData,
         MERGE_WINDOW_IN_SECONDS,
       )
@@ -471,7 +471,7 @@ async function heartbeat(
     await sendHeartbeat(
       client,
       await getBucketId(),
-      new Date(now.getTime() - 1),
+      new Date(changedAt.getTime() - 1),
       previousData,
       MERGE_WINDOW_IN_SECONDS,
       deepEqual(storedData, previousData),
@@ -481,11 +481,23 @@ async function heartbeat(
   await sendHeartbeat(
     client,
     await getBucketId(),
-    now,
+    changedAt,
     data,
     previousData === null || previousExcluded ? 0 : MERGE_WINDOW_IN_SECONDS,
     deepEqual(storedData, data),
   )
+  // A backdated event has to reach the present: the next heartbeat can be too
+  // far from its start to merge.
+  if (changedAt < now) {
+    await sendHeartbeat(
+      client,
+      await getBucketId(),
+      now,
+      data,
+      MERGE_WINDOW_IN_SECONDS,
+      true,
+    )
+  }
   await setHeartbeatData(data, now)
   return true
 }

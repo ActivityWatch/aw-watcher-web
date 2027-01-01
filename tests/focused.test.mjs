@@ -196,7 +196,7 @@ test('a focus event records a loss as of its arrival, without waiting for the al
     await settle(t)
     assert.deepEqual(w.spans(), [
         [true, 0, 9_999],
-        [false, 10_000, 10_000],
+        [false, 10_000, 10_200],
     ])
 })
 
@@ -238,7 +238,7 @@ test('the background records the focus from startup and at each focus event', as
     await settle(t)
     assert.deepEqual(w.spans(), [
         [true, 0, 9_999],
-        [false, 10_000, 10_000],
+        [false, 10_000, 10_200],
     ])
 })
 
@@ -269,7 +269,36 @@ test('a change of focus no event reported is recorded at the next keep-alive', a
         [false, 5_000, 59_999],
         [true, 60_000, 60_000],
     ])
-    assert.equal(w.sends.length, 5)
+    assert.equal(w.sends.length, 6)
+})
+
+test('without a keep-alive a backdated loss leaves no gap before the next alarm', async (t) => {
+    const w = setup(t)
+    await w.alarm()
+    w.at(50_000)
+    w.focused = false
+    for (const at of [60_000, 120_000, 180_000]) {
+        w.at(at)
+        await w.alarm()
+    }
+    assert.deepEqual(w.spans(), [
+        [true, 0, 0],
+        [false, 0, 180_000],
+    ])
+})
+
+test('a loss noticed after hours of sleep does not cover the sleep', async (t) => {
+    const w = await startBackground(t)
+    w.at(5_000)
+    await keepAlive(w)
+    w.at(3_600_000)
+    w.focused = false
+    await keepAlive(w)
+    assert.deepEqual(w.spans(), [
+        [true, 0, 4_999],
+        [false, 5_000, 5_000],
+        [false, 3_600_000, 3_600_000],
+    ])
 })
 
 // Focus is seen at 5 s, lost at 7 s, and a tab event comes before the next check.
@@ -305,7 +334,7 @@ for (const [kind, change] of [
         await change(w)
         assert.deepEqual(w.spans(), [
             [true, 0, 4_999],
-            [false, 5_000, 5_000],
+            [false, 5_000, 8_000],
         ])
     })
 }
@@ -363,10 +392,11 @@ test('checks that overlap while the server is slow send a change once', async (t
     release()
     await alarm
     await flush()
-    // Startup, the alarm, then the end of the old event and the new one.
+    // Startup, the alarm, then the end of the old event and the new one, which
+    // is sent again to reach the present.
     assert.deepEqual(
         w.sends.map(({ data }) => data.focused),
-        [true, true, true, false],
+        [true, true, true, false, false],
     )
 })
 

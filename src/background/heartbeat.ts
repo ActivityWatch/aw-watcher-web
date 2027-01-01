@@ -302,6 +302,18 @@ function formatHeartbeatLogData(data: IEvent['data']) {
     .join(', ')
 }
 
+// Whether a window of this browser has keyboard focus. Undefined where nothing
+// can tell: Firefox for Android has no windows API, and the call fails while no
+// window is open.
+async function getBrowserFocused(): Promise<boolean | undefined> {
+  try {
+    return (await browser.windows?.getLastFocused())?.focused
+  } catch (e) {
+    console.debug('Could not ask for the focused window', e)
+    return undefined
+  }
+}
+
 // Chromium adds groupId to Tab objects, but webextension-polyfill's types omit it.
 type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 
@@ -320,6 +332,7 @@ async function heartbeat(
   client: AWClient,
   tab: HeartbeatTab | undefined,
   tabCount: number,
+  focused: boolean | undefined,
   now: Date,
 ): Promise<boolean> {
   const enabled = await getEnabled()
@@ -408,6 +421,8 @@ async function heartbeat(
     incognito,
     tabCount: tabCount,
   }
+  // Left out, not false, where the browser can't tell.
+  if (focused !== undefined) data.focused = focused
   // Only set for users who named their profile, so the default case adds
   // nothing to event size.
   const profile = await getProfileName()
@@ -481,7 +496,7 @@ function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
   }
 }
 
-// Start the tab and tab-count lookups when the event fires, not when its queued
+// Start the tab, tab-count and focus lookups when the event fires, not when its queued
 // task runs. While the server is slow or down, sendHeartbeat's retries hold the
 // queue, so a task can run long after its event; reading the tab then would
 // attach the tab active at that later moment to the event's timestamp (#284).
@@ -492,6 +507,7 @@ function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
     // After the tab's own lookup, so that tabs closing together with it are
     // counted out: a number from halfway would make an event of its own.
     tab.then(getTabCount),
+    getBrowserFocused(),
   ])
   // Awaited inside the queued task; avoid an unhandled rejection until then.
   lookup.catch(() => undefined)
@@ -520,28 +536,34 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
   await queueHeartbeat(async () => {
     const activeWindowTab = await getActiveWindowTab()
     const tabCount = await getTabCount()
+    const focused = await getBrowserFocused()
     console.debug('Sending initial heartbeat')
     await heartbeat(
       client,
       activeWindowTab && snapshotTab(activeWindowTab),
       tabCount,
+      focused,
       now,
     )
+  })
+}
+
+// For events that name no tab.
+async function sendActiveTabHeartbeat(client: AWClient, reason: string) {
+  const now = new Date()
+  const lookup = lookupTabAtEventTime(getActiveWindowTab())
+  await queueHeartbeat(async () => {
+    const [activeWindowTab, tabCount, focused] = await lookup
+    if (!activeWindowTab) return
+    console.debug(`Sending heartbeat for ${reason}`)
+    await heartbeat(client, activeWindowTab, tabCount, focused, now)
   })
 }
 
 export const heartbeatAlarmListener =
   (client: AWClient) => async (alarm: browser.Alarms.Alarm) => {
     if (alarm.name !== config.heartbeat.alarmName) return
-
-    const now = new Date()
-    const lookup = lookupTabAtEventTime(getActiveWindowTab())
-    await queueHeartbeat(async () => {
-      const [activeWindowTab, tabCount] = await lookup
-      if (!activeWindowTab) return
-      console.debug('Sending heartbeat for alarm')
-      await heartbeat(client, activeWindowTab, tabCount, now)
-    })
+    await sendActiveTabHeartbeat(client, 'alarm')
   }
 
 export const tabActivatedListener =
@@ -554,9 +576,9 @@ export const tabActivatedListener =
     startTitleContext(activeInfo.tabId, now)
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
-      const [tab, tabCount] = await lookup
+      const [tab, tabCount, focused] = await lookup
       console.debug('Sending heartbeat for tab activation')
-      await heartbeat(client, tab, tabCount, now)
+      await heartbeat(client, tab, tabCount, focused, now)
     })
   }
 
@@ -670,10 +692,11 @@ export const tabUpdatedListener =
 
     const titleContext = getTitleContext(tabId)
 
-    // Resolve foreground eligibility and tab count at event time, even if a
-    // send holds the queue.
+    // Resolve foreground eligibility, tab count and focus at event time, even if
+    // a send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
     const tabCount = activeTabId.then(getTabCount)
+    const focused = getBrowserFocused()
     // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
     tabCount.catch(() => undefined)
@@ -683,7 +706,13 @@ export const tabUpdatedListener =
       if (limited && throttled()) return
 
       console.debug('Sending heartbeat for tab update')
-      const sent = await heartbeat(client, tabSnapshot, await tabCount, now)
+      const sent = await heartbeat(
+        client,
+        tabSnapshot,
+        await tabCount,
+        await focused,
+        now,
+      )
       // Only a title that was sent holds back the next ones. An update without
       // a title, or while paused, must not suppress the real title (#306).
       if (titleOnly && sent)

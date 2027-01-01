@@ -1,0 +1,138 @@
+// The `focused` field says whether the browser had keyboard focus
+// (ActivityWatch/aw-watcher-web#365). Real heartbeat.ts, helpers.ts and
+// storage.ts; the fake server merges heartbeats as aw-core does.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { event, flush, loadModule } from './load-module.mjs'
+
+function setup(t, { windows = true } = {}) {
+    t.mock.timers.enable({ apis: ['Date'], now: 0 })
+    const state = { enabled: true }
+    const local = {
+        get: async (keys) =>
+            Object.fromEntries(
+                [keys]
+                    .flat()
+                    .filter((key) => key in state)
+                    .map((key) => [key, state[key]]),
+            ),
+        set: async (data) => void Object.assign(state, structuredClone(data)),
+        onChanged: event(),
+    }
+    const page = (id) => ({
+        id,
+        url: `https://${id}.test/`,
+        title: `${id}`,
+        active: true,
+        incognito: false,
+    })
+    const w = { focused: true, tab: page(1), events: [], sends: [] }
+    const api = {
+        storage: { local },
+        tabs: { get: async () => w.tab, query: async () => [w.tab] },
+    }
+    if (windows)
+        api.windows = { getLastFocused: async () => ({ focused: w.focused }) }
+    const sendHeartbeat = async (_client, _bucket, timestamp, data, pulse) => {
+        await w.sending?.()
+        const time = timestamp.getTime()
+        w.sends.push({ time, data: structuredClone(data) })
+        const last = w.events.at(-1)
+        const key = JSON.stringify(data)
+        if (last?.key === key && time <= last.end + pulse * 1000)
+            last.end = Math.max(last.end, time)
+        else w.events.push({ key, data, start: time, end: time })
+    }
+    const mocks = {
+        'webextension-polyfill': { __esModule: true, default: api },
+        'aw-client': {},
+    }
+    const heartbeat = loadModule('src/background/heartbeat.ts', {
+        ...mocks,
+        '../storage': loadModule('src/storage.ts', mocks),
+        './client': { getBucketId: async () => 'bucket', sendHeartbeat },
+        './urlInTitle': { originalTitle: async (_id, _url, title) => title },
+    })
+    return Object.assign(w, {
+        api,
+        page,
+        heartbeat,
+        at: (ms) => t.mock.timers.setTime(ms),
+        alarm: () =>
+            heartbeat.heartbeatAlarmListener({})({ name: 'heartbeat' }),
+        spans: () =>
+            w.events.map(({ data, start, end }) => [data.focused, start, end]),
+    })
+}
+
+for (const focused of [true, false]) {
+    test(`a tab is recorded with focused: ${focused}`, async (t) => {
+        const w = setup(t)
+        w.focused = focused
+        await w.alarm()
+        assert.equal(w.events[0].data.focused, focused)
+        assert.equal(w.events[0].data.url, 'https://1.test/')
+    })
+}
+
+test('without a windows API the field is left out', async (t) => {
+    const w = setup(t, { windows: false })
+    await w.alarm()
+    assert.equal(w.events.length, 1)
+    assert.equal('focused' in w.events[0].data, false)
+})
+
+test('when asking for the window fails the field is left out', async (t) => {
+    const w = setup(t)
+    w.api.windows.getLastFocused = async () => {
+        throw new Error('No current window')
+    }
+    await w.alarm()
+    assert.equal(w.events.length, 1)
+    assert.equal('focused' in w.events[0].data, false)
+})
+
+test('a change of focus alone ends the event and starts a new one', async (t) => {
+    const w = setup(t)
+    await w.alarm()
+    w.at(30_000)
+    w.focused = false
+    await w.alarm()
+    w.at(60_000)
+    await w.alarm()
+    assert.deepEqual(w.spans(), [
+        [true, 0, 29_999],
+        [false, 30_000, 60_000],
+    ])
+})
+
+for (const kind of ['alarm', 'activation', 'update']) {
+    test(`a queued ${kind} records the focus at the time of its event`, async (t) => {
+        const w = setup(t)
+        let release
+        w.sending = () =>
+            new Promise((resolve) => {
+                w.sending = undefined
+                release = resolve
+            })
+        const first = w.alarm()
+        await flush()
+        w.at(30_000)
+        const queued =
+            kind === 'alarm'
+                ? w.alarm()
+                : kind === 'activation'
+                  ? w.heartbeat.tabActivatedListener({})({ tabId: 1 })
+                  : w.heartbeat.tabUpdatedListener({})(
+                        1,
+                        { title: w.tab.title },
+                        w.tab,
+                    )
+        await flush()
+        w.focused = false
+        release()
+        await Promise.all([first, queued])
+        assert.equal(w.sends.at(-1).time, 30_000)
+        assert.equal(w.sends.at(-1).data.focused, true)
+    })
+}

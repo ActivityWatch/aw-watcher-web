@@ -551,15 +551,26 @@ export const heartbeatAlarmListener =
     await sendActiveTabHeartbeat(client, 'alarm')
   }
 
+let checkingFocus = false
+
 // Sends a heartbeat only if the focus is not what the last one recorded, so that
 // asking often doesn't split events on a ticking title (#304).
 export const checkFocus = async (client: AWClient) => {
-  // A queued heartbeat may be about to record the change.
-  await heartbeatQueue
-  const recorded = (await getHeartbeatData(new Date()))?.focused
-  const focused = await getBrowserFocused()
-  if (recorded === undefined || focused === undefined) return
-  if (focused !== recorded) await sendActiveTabHeartbeat(client, 'focus check')
+  // While a slow server holds the queue, checks would pile up behind it and
+  // then each send the same change.
+  if (checkingFocus) return
+  checkingFocus = true
+  try {
+    // A queued heartbeat may be about to record the change.
+    await heartbeatQueue
+    const recorded = (await getHeartbeatData(new Date()))?.focused
+    const focused = await getBrowserFocused()
+    if (recorded === undefined || focused === undefined) return
+    if (focused !== recorded)
+      await sendActiveTabHeartbeat(client, 'focus check')
+  } finally {
+    checkingFocus = false
+  }
 }
 
 export const tabActivatedListener =

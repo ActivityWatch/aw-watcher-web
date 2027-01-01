@@ -6,7 +6,10 @@ import test from 'node:test'
 import { event, flush, loadModule } from './load-module.mjs'
 
 function setup(t, { windows = true, background = false } = {}) {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 })
+    t.mock.timers.enable({
+        apis: ['Date', 'setTimeout', 'setInterval'],
+        now: 0,
+    })
     const state = { enabled: true }
     const local = {
         get: async (keys) =>
@@ -16,7 +19,10 @@ function setup(t, { windows = true, background = false } = {}) {
                     .filter((key) => key in state)
                     .map((key) => [key, state[key]]),
             ),
-        set: async (data) => void Object.assign(state, structuredClone(data)),
+        set: async (data) => {
+            w.writes++
+            Object.assign(state, structuredClone(data))
+        },
         onChanged: { addListener() {}, removeListener() {} },
     }
     const page = (id) => ({
@@ -26,7 +32,13 @@ function setup(t, { windows = true, background = false } = {}) {
         active: true,
         incognito: false,
     })
-    const w = { focused: true, tab: page(1), events: [], sends: [] }
+    const w = {
+        focused: true,
+        tab: page(1),
+        events: [],
+        sends: [],
+        writes: 0,
+    }
     const api = {
         storage: {
             local,
@@ -228,7 +240,7 @@ test('the background records the focus from startup and at each focus event', as
     ])
 })
 
-// The offscreen document sends this every 20 seconds.
+// What the offscreen document sends.
 async function keepAlive(w) {
     await w.api.runtime.onMessage.emit({ type: 'KEEP_ALIVE' })
     await flush()
@@ -255,8 +267,62 @@ test('a change of focus no event reported is recorded at the next keep-alive', a
     assert.equal(w.sends.length, 5)
 })
 
+test('the offscreen document gets each change of focus recorded within 5 s', async (t) => {
+    const w = await startBackground(t)
+    loadModule(
+        'src/offscreen.ts',
+        {
+            'webextension-polyfill': {
+                __esModule: true,
+                default: {
+                    runtime: {
+                        sendMessage: (message) =>
+                            w.api.runtime.onMessage.emit(message),
+                    },
+                },
+            },
+        },
+        { setInterval },
+    )
+    await flush()
+    for (const focused of [false, true]) {
+        t.mock.timers.tick(1)
+        w.focused = focused
+        t.mock.timers.tick(5_000)
+        await flush()
+        assert.equal(w.sends.at(-1).data.focused, focused)
+    }
+})
+
+test('checks that overlap while the server is slow send a change once', async (t) => {
+    const w = await startBackground(t)
+    let release
+    w.sending = () =>
+        new Promise((resolve) => {
+            w.sending = undefined
+            release = resolve
+        })
+    w.at(60_000)
+    const alarm = w.api.alarms.onAlarm.emit({ name: 'heartbeat' })
+    await flush()
+    w.focused = false
+    for (const at of [65_000, 70_000, 75_000]) {
+        w.at(at)
+        await keepAlive(w)
+    }
+    release()
+    await alarm
+    await flush()
+    // Startup, the alarm, then the end of the old event and the new one.
+    assert.deepEqual(
+        w.sends.map(({ data }) => data.focused),
+        [true, true, true, false],
+    )
+})
+
 for (const [when, options, change] of [
     ['the focus is as recorded', {}, () => {}],
+    ['only the title has changed', {}, (w) => (w.tab.title = 'tick')],
     [
         'the recorded event says nothing about focus',
         {},
@@ -284,8 +350,10 @@ for (const [when, options, change] of [
     test(`a keep-alive sends nothing when ${when}`, async (t) => {
         const w = await startBackground(t, options)
         change(w)
+        const { writes } = w
         w.at(20_000)
         await keepAlive(w)
         assert.equal(w.sends.length, 1)
+        assert.equal(w.writes, writes)
     })
 }

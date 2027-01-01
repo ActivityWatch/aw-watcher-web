@@ -12,7 +12,7 @@ tab's audible state triggers a heartbeat.
 
 The `focused` field says whether a window of this browser had keyboard focus.
 Tabs are recorded either way. A change of focus triggers a heartbeat. Browsers
-don't report every change: Chromium-based ones also check every 20 seconds,
+don't report every change: Chromium-based ones also check every 5 seconds,
 others record it with the next regular heartbeat. The field is omitted where the
 browser can't tell, as on Firefox for Android.
 

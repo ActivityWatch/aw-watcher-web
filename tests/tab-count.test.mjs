@@ -60,10 +60,13 @@ test('tabs that open or close while the first query runs are counted right', asy
 })
 
 test('a tab that was announced and is in the answer counts once', async () => {
-    const { state, tabs, getTabCount } = setup(2)
-    state.tabs.push({ id: 2 })
+    const { tabs, getTabCount } = setup(2)
+    let answer
+    tabs.query = () => new Promise((resolve) => (answer = resolve))
+    const count = getTabCount()
     await tabs.onCreated.emit({ id: 2 })
-    assert.equal(await getTabCount(), 3)
+    answer([{ id: 0 }, { id: 1 }, { id: 2 }])
+    assert.equal(await count, 3)
 })
 
 test('a tab that gets a new id stays one tab', async () => {
@@ -115,7 +118,10 @@ test('the background script follows the tabs from the start', async () => {
             alarms: { create() {}, onAlarm: quiet },
         },
         '../config': { heartbeat: { alarmName: 'h', intervalInSeconds: 60 } },
-        './heartbeat': { sendInitialHeartbeat: nothing },
+        './heartbeat': {
+            restoreTabTitles: nothing,
+            sendInitialHeartbeat: nothing,
+        },
         './helpers': { trackTabCount: () => calls.push('trackTabCount') },
         './client': {
             getClient: () => ({}),

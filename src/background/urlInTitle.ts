@@ -212,7 +212,18 @@ function readOriginalTitle(
   title: string,
   writtenTitleAttr: string,
 ) {
-  if (location.href !== url) return undefined
+  let expectedUrl = url
+  try {
+    const parsed = new URL(url)
+    if (parsed.username || parsed.password) {
+      parsed.username = ''
+      parsed.password = ''
+      expectedUrl = parsed.href
+    }
+  } catch {
+    // Keep url as-is if it cannot be parsed.
+  }
+  if (location.href !== expectedUrl) return null
   let written
   try {
     written = JSON.parse(
@@ -281,18 +292,42 @@ const INJECTION_TIMEOUT_MS = 1000
  * timed-out capture. `injectImmediately` keeps this path rare, and the marker
  * path (`readOriginalTitle`) preserves such text exactly.
  */
-function stripWrittenSuffix(title: string, url: string): string {
+function stripRecognisedSuffix(title: string, url: string): string | undefined {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return title
+    return undefined
   }
+  parsed.username = ''
+  parsed.password = ''
   for (const token of [titleToken(parsed, false), titleToken(parsed, true)]) {
     const suffix = titleSuffix(token)
     if (title.endsWith(suffix)) return title.slice(0, -suffix.length)
   }
-  return title
+  // Chromium truncates tab titles at kMaxTitleChars (4096). A long full-URL
+  // suffix can be cut off before its end, so strip a trailing prefix of a
+  // recognised suffix (` - <token>`) when the title hits that limit.
+  if (title.length === 4096) {
+    for (const token of [titleToken(parsed, false), titleToken(parsed, true)]) {
+      const suffix = titleSuffix(token)
+      const sep = titleSuffix('')
+      let idx = title.lastIndexOf(sep)
+      while (idx !== -1) {
+        const tail = title.slice(idx)
+        if (tail.length > sep.length && suffix.startsWith(tail)) {
+          return title.slice(0, idx)
+        }
+        if (idx === 0) break
+        idx = title.lastIndexOf(sep, idx - 1)
+      }
+    }
+  }
+  return undefined
+}
+
+function stripWrittenSuffix(title: string, url: string): string {
+  return stripRecognisedSuffix(title, url) ?? title
 }
 
 function bounded<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -328,13 +363,18 @@ export async function originalTitle(
     // domain-only mode) while splitting the event against stripped samples.
     // Strip a suffix we can recognise locally instead of dropping the sample.
     if (results === undefined) return stripWrittenSuffix(title, url)
+    // Navigated away before the read ran: only recover the title when we
+    // recognise and strip our own suffix for `url`. Reject unmatched
+    // samples (`undefined`) rather than returning them unchanged, which
+    // could leak a stale URL suffix from an earlier SPA snapshot.
+    if (results[0]?.result === null) return stripRecognisedSuffix(title, url)
     return typeof results[0]?.result === 'string'
       ? results[0].result
       : undefined
   } catch {
-    // Restricted pages, closed tabs, and pages without injection permission
-    // keep their own title exactly as reported by the browser.
-    return title
+    // Closed tabs, restricted pages, and pages without injection permission:
+    // strip a suffix we can recognise locally instead of recording it as-is.
+    return stripWrittenSuffix(title, url)
   }
 }
 

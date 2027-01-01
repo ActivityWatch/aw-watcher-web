@@ -421,7 +421,6 @@ async function heartbeat(
     incognito,
     tabCount: tabCount,
   }
-  // Left out, not false, where the browser can't tell.
   if (focused !== undefined) data.focused = focused
   // Only set for users who named their profile, so the default case adds
   // nothing to event size.
@@ -531,22 +530,8 @@ function queueHeartbeat(task: () => Promise<void>) {
   return queuedHeartbeat
 }
 
-export const sendInitialHeartbeat = async (client: AWClient) => {
-  const now = new Date()
-  await queueHeartbeat(async () => {
-    const activeWindowTab = await getActiveWindowTab()
-    const tabCount = await getTabCount()
-    const focused = await getBrowserFocused()
-    console.debug('Sending initial heartbeat')
-    await heartbeat(
-      client,
-      activeWindowTab && snapshotTab(activeWindowTab),
-      tabCount,
-      focused,
-      now,
-    )
-  })
-}
+export const sendInitialHeartbeat = (client: AWClient) =>
+  sendActiveTabHeartbeat(client, 'startup')
 
 // For events that name no tab.
 async function sendActiveTabHeartbeat(client: AWClient, reason: string) {

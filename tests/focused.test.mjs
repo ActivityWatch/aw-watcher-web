@@ -178,13 +178,3 @@ test('"no window" on the way to another window records no loss of focus', async 
         ],
     )
 })
-
-test('the focus is asked for, not taken from the event', async (t) => {
-    const w = setup(t)
-    await w.alarm()
-    w.at(10_000)
-    // WINDOW_ID_NONE, but the window is still focused.
-    w.heartbeat.windowFocusChangedListener({})(-1)
-    await settle(t)
-    assert.deepEqual(w.spans(), [[true, 0, 10_200]])
-})

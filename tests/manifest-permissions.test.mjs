@@ -35,8 +35,9 @@ test('Chrome gets no permission that turns the extension off on update', () => {
     assert.deepEqual(chrome('host_permissions'), ['<all_urls>'])
 })
 
-// A profile that 0.6.1 turned off still counts "tabGroups" as active. Declaring
-// it optional keeps that profile off; leaving it out turns it back on.
-test('Chrome does not declare tabGroups as optional either', () => {
-    assert.ok(!chrome('optional_permissions').includes('tabGroups'))
+// Tried in Chromium 156: a profile that 0.6.1 turned off, and that 0.6.2 turned
+// on again, stays on when "tabGroups" comes back as optional. A profile that
+// goes from 0.6.1 straight to such a version stays off.
+test('Chrome asks for tabGroups only when the user wants it', () => {
+    assert.deepEqual(chrome('optional_permissions'), ['tabGroups'])
 })

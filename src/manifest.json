@@ -59,6 +59,7 @@
         "activeTab",
         "storage"
     ],
+    "{{chrome}}.optional_permissions": ["tabGroups"],
     "{{firefox}}.optional_permissions": ["<all_urls>"],
     "{{safari}}.optional_permissions": ["scripting"],
     "{{chrome}}.host_permissions": ["<all_urls>"],

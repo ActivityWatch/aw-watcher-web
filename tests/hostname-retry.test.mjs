@@ -82,6 +82,9 @@ async function startWorker({
                     }
                     Object.assign(state, data)
                 },
+                async remove(key) {
+                    delete state[key]
+                },
                 onChanged: noopEvent,
             },
         },
@@ -168,7 +171,7 @@ async function startWorker({
             },
             './client': {
                 getClient: () => ({ baseURL: 'http://synthetic.invalid' }),
-                async loadClientSettings() {},
+                loadClientSettings: async () => ({ source: 'default' }),
                 trackHostnameLookup: (lookup) => {
                     hostnameLookup = lookup.catch(() => undefined)
                     return lookup

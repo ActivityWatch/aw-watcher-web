@@ -3,7 +3,15 @@ import config from '../config'
 import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { serverBaseUrl } from './serverUrl'
+import {
+  DEFAULT_PORT,
+  discoverServerBaseUrl,
+  isActivityWatch,
+  parseServerPort,
+  serverBaseUrl,
+  type FetchLike,
+  type ServerDiscoveryResult,
+} from './serverUrl'
 import {
   addSharedBucketSighting,
   getApiKey,
@@ -25,16 +33,36 @@ class Client extends AWClient {
 export const getClient = () =>
   new Client('aw-client-web', { testing: config.isDevelopment })
 
-export const loadApiKey = async (client: AWClient) => {
-  client.token = await getApiKey()
-}
+const localFetch: FetchLike = (url, init) => fetch(url, init)
 
-/** Apply stored settings (API key, server port) before the client is used. */
-export const loadClientSettings = async (client: AWClient) => {
+export const defaultServerAnswers = () =>
+  isActivityWatch(DEFAULT_PORT, localFetch)
+
+/**
+ * Apply stored settings (API key, server port) before the client is used.
+ * `defaultAnswered`: the caller has just seen the default port answer. Move there
+ * without probing again, or a second probe that times out could end on a fallback port.
+ */
+export const loadClientSettings = async (
+  client: AWClient,
+  defaultAnswered = false,
+): Promise<ServerDiscoveryResult> => {
   const port = await getServerPort()
-  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  let apiKey = await getApiKey()
+  const result: ServerDiscoveryResult =
+    defaultAnswered &&
+    !config.isDevelopment &&
+    parseServerPort(port) === undefined
+      ? { url: serverBaseUrl(undefined, false), source: 'default' }
+      : await discoverServerBaseUrl(port, config.isDevelopment, localFetch)
+  // A server found on a fallback port is whoever bound that port first, and
+  // nothing it answers can prove it holds this key, so it never gets the key.
+  // To send the key to a server on a fallback port, set that port in settings.
+  if (result.source === 'discovered') apiKey = undefined
+  client.baseURL = result.url
   client.apiURL = client.baseURL + '/api'
-  await loadApiKey(client)
+  client.token = apiKey
+  return result
 }
 
 // TODO: We might want to get the hostname somehow, maybe like this:

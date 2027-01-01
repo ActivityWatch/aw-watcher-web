@@ -497,14 +497,20 @@ function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
 }
 
 // Call this before starting asynchronous work so queue order matches event
-// order.
-function queueHeartbeat(task: () => Promise<void>) {
+// order. That includes finding the server: pass it as `ready`, which is waited
+// for inside the queue, after the event's time, tab and consent are fixed.
+function queueHeartbeat(
+  task: () => Promise<void>,
+  ready: () => Promise<void> = async () => {},
+) {
   // Preserve the consent state when this event arrives, even if the queue is
   // blocked until after tracking resumes. heartbeat() also checks before send.
   const enabledAtEventTime = getEnabled()
   enabledAtEventTime.catch(() => undefined)
   const queuedHeartbeat = heartbeatQueue.then(async () => {
-    if (await enabledAtEventTime) await task()
+    if (!(await enabledAtEventTime)) return
+    await ready()
+    await task()
   })
 
   // Keep processing later heartbeats if one fails, while still returning the
@@ -529,7 +535,8 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
 }
 
 export const heartbeatAlarmListener =
-  (client: AWClient) => async (alarm: browser.Alarms.Alarm) => {
+  (client: AWClient, ready?: () => Promise<void>) =>
+  async (alarm: browser.Alarms.Alarm) => {
     if (alarm.name !== config.heartbeat.alarmName) return
 
     const now = new Date()
@@ -539,11 +546,11 @@ export const heartbeatAlarmListener =
       if (!activeWindowTab) return
       console.debug('Sending heartbeat for alarm')
       await heartbeat(client, activeWindowTab, tabCount, now)
-    })
+    }, ready)
   }
 
 export const tabActivatedListener =
-  (client: AWClient) =>
+  (client: AWClient, ready?: () => Promise<void>) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
     const now = new Date()
     // Activation sends a fresh heartbeat with the tab's current title, so the
@@ -555,7 +562,7 @@ export const tabActivatedListener =
       const [tab, tabCount] = await lookup
       console.debug('Sending heartbeat for tab activation')
       await heartbeat(client, tab, tabCount, now)
-    })
+    }, ready)
   }
 
 // A live-updating <title> (price tickers, timers, unread counters) changes every
@@ -634,7 +641,7 @@ function openTitleWindow(
 }
 
 export const tabUpdatedListener =
-  (client: AWClient) =>
+  (client: AWClient, ready?: () => Promise<void>) =>
   async (
     tabId: number,
     changeInfo: browser.Tabs.OnUpdatedChangeInfoType & { groupId?: number },
@@ -684,5 +691,5 @@ export const tabUpdatedListener =
       // a title, or while paused, must not suppress the real title (#306).
       if (titleOnly && sent)
         openTitleWindow(tabId, tabSnapshot.url, now, titleContext)
-    })
+    }, ready)
   }

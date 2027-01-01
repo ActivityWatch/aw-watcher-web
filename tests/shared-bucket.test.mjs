@@ -600,3 +600,50 @@ test('a failed look at the focus setting leaves no unhandled rejection', async (
     assert.deepEqual(unhandled, [])
     assert.deepEqual(server.events, [])
 })
+
+test('a failed look at the focus setting on a focus change leaves no unhandled rejection', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/'])
+    const [a] = profiles
+    a.stub.store.enabled = false
+    const { local } = a.stub.default.storage
+    const get = local.get
+    t.mock.method(local, 'get', async (keys) => {
+        if ([].concat(keys).includes('trackOnlyWhenFocused'))
+            throw new Error('storage failed')
+        return get(keys)
+    })
+    const unhandled = []
+    const onUnhandled = (reason) => unhandled.push(reason.message)
+    process.on('unhandledRejection', onUnhandled)
+    t.after(() => process.off('unhandledRejection', onUnhandled))
+    const focusChanged = a.heartbeat.windowFocusChangedListener(
+        a.client.getClient(),
+    )
+    await focusChanged(1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(unhandled, [])
+    assert.deepEqual(server.events, [])
+})
+
+test('a title that changes just after coming back to the browser is recorded', async (t) => {
+    const { server, profiles, use, pass } = await openFocused(t, [
+        'https://a.test/',
+    ])
+    const [a] = profiles
+    const tabUpdated = a.heartbeat.tabUpdatedListener(a.client.getClient())
+    const retitle = async (title, seconds) => {
+        a.stub.page.title = title
+        tabUpdated(1, { title }, { ...a.stub.page, active: true })
+        await pass(seconds)
+    }
+    const titles = () => server.events.map((e) => e.data.title)
+    await use(a, 10)
+    await retitle('before leaving', 10)
+    await use(null, 20)
+    await use(a, 1)
+    await retitle('after coming back', 10)
+    assert.equal(titles().at(-1), 'after coming back')
+    // A title that goes on changing is still held back.
+    await retitle('tick', 10)
+    assert.equal(titles().at(-1), 'after coming back')
+})

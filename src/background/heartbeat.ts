@@ -773,6 +773,10 @@ export const windowFocusChangedListener =
           return
         }
         const [activeWindowTab, tabCount] = await lookup
+        // As on activation: this heartbeat has the current title, so the next
+        // change must not be held back by one from before the focus loss.
+        if (activeWindowTab?.id !== undefined)
+          startTitleContext(activeWindowTab.id, now)
         console.debug('Sending heartbeat for focus gain')
         await heartbeat(client, activeWindowTab, tabCount, now)
       },

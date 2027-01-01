@@ -151,6 +151,7 @@ async function installAndSendInitialHeartbeat(getInfo) {
         '../config': config,
         './heartbeat': {
             heartbeatAlarmListener() {},
+            async restoreTabTitles() {},
             async sendInitialHeartbeat() {
                 bucketIds.push(await client.getBucketId())
             },

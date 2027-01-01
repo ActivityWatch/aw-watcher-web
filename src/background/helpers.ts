@@ -26,6 +26,69 @@ export const getTabs = (query: browser.Tabs.QueryQueryInfoType = {}) =>
 export const getActiveTab = (windowId: number) =>
   browser.tabs.query({ active: true, windowId }).then(([tab]) => tab)
 
+// tabs.query({}) returns every tab with everything about it. In Firefox that
+// includes each favicon as a data: URL, so asking only for the number of tabs
+// copied 4 MB per tab switch for somebody with 3,371 tabs (#193). Follow the tabs
+// as they open and close instead, and ask again now and then in case an event
+// was missed.
+const RECOUNT_MS = 60 * 60 * 1000
+
+let countOpenTabs = async () => (await getTabs()).length
+
+export const getTabCount = () => countOpenTabs()
+
+// Call this while the background script loads, so that no event is missed.
+export function trackTabCount() {
+  let open = new Set<number>()
+  // Since the last query began: its answer may be older than these.
+  const opened = new Set<number>()
+  const closed = new Set<number>()
+  let query: Promise<void> | undefined
+  let queriedAt = 0
+
+  const onOpened = (id: number) => {
+    if (closed.has(id)) return
+    opened.add(id)
+    open.add(id)
+  }
+  const onClosed = (id: number) => {
+    closed.add(id)
+    open.delete(id)
+  }
+  browser.tabs.onCreated.addListener(({ id }) => {
+    if (id !== undefined) onOpened(id)
+  })
+  browser.tabs.onRemoved.addListener((id) => onClosed(id))
+  // Chromium can give a tab a new id when it shows a prerendered page.
+  browser.tabs.onReplaced?.addListener((added, removed) => {
+    onClosed(removed)
+    onOpened(added)
+  })
+
+  const queryTabs = async () => {
+    opened.clear()
+    closed.clear()
+    const tabs = await getTabs()
+    const ids = tabs.flatMap(({ id }) => (id === undefined ? [] : [id]))
+    open = new Set([...ids, ...opened].filter((id) => !closed.has(id)))
+  }
+
+  countOpenTabs = async () => {
+    if (!query || Date.now() - queriedAt >= RECOUNT_MS) {
+      queriedAt = Date.now()
+      query = queryTabs()
+    }
+    const current = query
+    try {
+      await current
+    } catch (error) {
+      if (query === current) query = undefined
+      throw error
+    }
+    return open.size
+  }
+}
+
 export const getActiveWindowTab = async (): Promise<
   browser.Tabs.Tab | undefined
 > => {

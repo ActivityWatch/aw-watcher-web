@@ -3,9 +3,9 @@ import {
   getActiveTab,
   getActiveWindowTab,
   getTab,
+  getTabCount,
   getTabGroup,
   getTabReferrer,
-  getTabs,
   sanitizeUrl,
 } from './helpers'
 import config from '../config'
@@ -541,7 +541,9 @@ function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
 function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
   const lookup = Promise.all([
     tab.then((t) => (t ? snapshotTab(t) : undefined)),
-    getTabs().then((tabs) => tabs.length),
+    // After the tab's own lookup, so that tabs closing together with it are
+    // counted out: a number from halfway would make an event of its own.
+    tab.then(getTabCount),
   ])
   // Awaited inside the queued task; avoid an unhandled rejection until then.
   lookup.catch(() => undefined)
@@ -580,12 +582,12 @@ export const sendInitialHeartbeat = async (client: AWClient) => {
   const now = new Date()
   await queueHeartbeat(async () => {
     const activeWindowTab = await getActiveWindowTab()
-    const tabs = await getTabs()
+    const tabCount = await getTabCount()
     console.debug('Sending initial heartbeat')
     await heartbeat(
       client,
       activeWindowTab && snapshotTab(activeWindowTab),
-      tabs.length,
+      tabCount,
       now,
     )
   })
@@ -731,18 +733,20 @@ export const tabUpdatedListener =
 
     const titleContext = getTitleContext(tabId)
 
-    // Resolve foreground eligibility at event time, even if a send holds the queue.
+    // Resolve foreground eligibility and tab count at event time, even if a
+    // send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
-    // A paused event can be dropped without ever awaiting this lookup.
+    const tabCount = activeTabId.then(getTabCount)
+    // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
+    tabCount.catch(() => undefined)
     await queueHeartbeat(async () => {
       if ((await activeTabId) !== tabId) return
       // An update queued before this one may have been sent in the meantime.
       if (limited && throttled()) return
 
-      const tabs = await getTabs()
       console.debug('Sending heartbeat for tab update')
-      const sent = await heartbeat(client, tabSnapshot, tabs.length, now)
+      const sent = await heartbeat(client, tabSnapshot, await tabCount, now)
       // Only a title that was sent holds back the next ones. An update without
       // a title, or while paused, must not suppress the real title (#306).
       if (titleOnly && sent)

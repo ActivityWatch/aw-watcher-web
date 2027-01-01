@@ -51,7 +51,7 @@ function harness(rules = { hostnames: [], urlPrefixes: [] }) {
         './helpers': {
             getActiveWindowTab: async () => tab,
             getTab: async () => tab,
-            getTabs: async () => [tab],
+            getTabCount: async () => 1,
             getTabGroup: async () => undefined,
             getTabReferrer: async () => referrer,
         },

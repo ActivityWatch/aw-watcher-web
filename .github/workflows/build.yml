@@ -5,6 +5,7 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # One run per workflow and ref. On PRs a new push cancels the superseded run.
 # On master the running build finishes, and queued intermediates collapse to
@@ -49,6 +50,9 @@ jobs:
       - name: Check reproducibility from src-zip
         run: make test-reproducibility-chrome
   build-safari:
+    # The ActivityWatch organization has 5 macOS runners for all repositories.
+    # Draft pull requests get this job once they are marked ready for review.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: macos-latest
 
     steps:

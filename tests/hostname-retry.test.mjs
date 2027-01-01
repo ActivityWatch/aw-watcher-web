@@ -115,7 +115,7 @@ async function startWorker({
             './helpers': {
                 getTab: async () => ({ ...tab }),
                 getActiveWindowTab: async () => ({ ...tab }),
-                getTabs: async () => [{ ...tab }],
+                getTabCount: async () => 1,
                 getTabGroup: async () => undefined,
             },
             '../config': {
@@ -192,6 +192,7 @@ async function startWorker({
                 },
             },
             './consent': loadSource('background/consent.ts', {}),
+            './helpers': { trackTabCount() {} },
             './urlInTitle': { setupUrlInTitle() {} },
             '../storage': storage,
         },

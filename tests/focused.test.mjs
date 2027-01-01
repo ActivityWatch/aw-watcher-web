@@ -1,11 +1,11 @@
 // The `focused` field says whether the browser had keyboard focus
-// (ActivityWatch/aw-watcher-web#365). Real heartbeat.ts, helpers.ts and
+// (ActivityWatch/aw-watcher-web#365). Real main.ts, heartbeat.ts, helpers.ts and
 // storage.ts; the fake server merges heartbeats as aw-core does.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { event, flush, loadModule } from './load-module.mjs'
 
-function setup(t, { windows = true } = {}) {
+function setup(t, { windows = true, background = false } = {}) {
     t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 })
     const state = { enabled: true }
     const local = {
@@ -17,7 +17,7 @@ function setup(t, { windows = true } = {}) {
                     .map((key) => [key, state[key]]),
             ),
         set: async (data) => void Object.assign(state, structuredClone(data)),
-        onChanged: event(),
+        onChanged: { addListener() {}, removeListener() {} },
     }
     const page = (id) => ({
         id,
@@ -28,11 +28,30 @@ function setup(t, { windows = true } = {}) {
     })
     const w = { focused: true, tab: page(1), events: [], sends: [] }
     const api = {
-        storage: { local },
-        tabs: { get: async () => w.tab, query: async () => [w.tab] },
+        storage: {
+            local,
+            session: { get: async () => ({}), set: async () => {} },
+        },
+        tabs: {
+            get: async () => w.tab,
+            query: async () => [w.tab],
+            onActivated: event(),
+            onCreated: event(),
+            onRemoved: event(),
+            onUpdated: event(),
+        },
+        runtime: {
+            onInstalled: event(),
+            onMessage: event(),
+            onStartup: event(),
+        },
+        alarms: { create() {}, onAlarm: event() },
     }
     if (windows)
-        api.windows = { getLastFocused: async () => ({ focused: w.focused }) }
+        api.windows = {
+            getLastFocused: async () => ({ focused: w.focused }),
+            onFocusChanged: event(),
+        }
     const sendHeartbeat = async (_client, _bucket, timestamp, data, pulse) => {
         await w.sending?.()
         const time = timestamp.getTime()
@@ -43,16 +62,25 @@ function setup(t, { windows = true } = {}) {
             last.end = Math.max(last.end, time)
         else w.events.push({ key, data, start: time, end: time })
     }
-    const mocks = {
-        'webextension-polyfill': { __esModule: true, default: api },
-        'aw-client': {},
-    }
-    const heartbeat = loadModule('src/background/heartbeat.ts', {
-        ...mocks,
-        '../storage': loadModule('src/storage.ts', mocks),
-        './client': { getBucketId: async () => 'bucket', sendHeartbeat },
-        './urlInTitle': { originalTitle: async (_id, _url, title) => title },
-    })
+    const heartbeat = loadModule(
+        `src/background/${background ? 'main' : 'heartbeat'}.ts`,
+        {
+            'webextension-polyfill': { __esModule: true, default: api },
+            'aw-client': {},
+            './client': {
+                getBucketId: async () => 'bucket',
+                sendHeartbeat,
+                getClient: () => ({}),
+                loadClientSettings: async () => {},
+                trackHostnameLookup: (lookup) => lookup,
+                detectHostname: async () => undefined,
+            },
+            './urlInTitle': {
+                originalTitle: async (_id, _url, title) => title,
+                setupUrlInTitle() {},
+            },
+        },
+    )
     return Object.assign(w, {
         api,
         page,
@@ -177,4 +205,24 @@ test('"no window" on the way to another window records no loss of focus', async 
             ['https://2.test/', true],
         ],
     )
+})
+
+// Loads main.ts and lets it send its initial heartbeat.
+async function startBackground(t, options) {
+    const w = setup(t, { ...options, background: true })
+    await flush()
+    return w
+}
+
+test('the background records the focus from startup and at each focus event', async (t) => {
+    const w = await startBackground(t)
+    assert.deepEqual(w.spans(), [[true, 0, 0]])
+    w.at(10_000)
+    w.focused = false
+    await w.api.windows.onFocusChanged.emit(-1)
+    await settle(t)
+    assert.deepEqual(w.spans(), [
+        [true, 0, 10_199],
+        [false, 10_200, 10_200],
+    ])
 })

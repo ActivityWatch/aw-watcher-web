@@ -83,6 +83,7 @@ function setup(t, { windows = true, background = false } = {}) {
     )
     return Object.assign(w, {
         api,
+        state,
         page,
         heartbeat,
         at: (ms) => t.mock.timers.setTime(ms),
@@ -226,3 +227,65 @@ test('the background records the focus from startup and at each focus event', as
         [false, 10_200, 10_200],
     ])
 })
+
+// The offscreen document sends this every 20 seconds.
+async function keepAlive(w) {
+    await w.api.runtime.onMessage.emit({ type: 'KEEP_ALIVE' })
+    await flush()
+}
+
+test('a change of focus no event reported is recorded at the next keep-alive', async (t) => {
+    const w = await startBackground(t)
+    // Hidden from 5 to 55 s, which the alarm at 60 s alone would miss.
+    w.at(5_000)
+    w.focused = false
+    w.at(20_000)
+    await keepAlive(w)
+    w.at(40_000)
+    await keepAlive(w)
+    w.at(55_000)
+    w.focused = true
+    w.at(60_000)
+    await keepAlive(w)
+    assert.deepEqual(w.spans(), [
+        [true, 0, 19_999],
+        [false, 20_000, 59_999],
+        [true, 60_000, 60_000],
+    ])
+    assert.equal(w.sends.length, 5)
+})
+
+for (const [when, options, change] of [
+    ['the focus is as recorded', {}, () => {}],
+    [
+        'the recorded event says nothing about focus',
+        {},
+        (w) => delete w.state.heartbeatData.focused,
+    ],
+    ['there is no windows API', { windows: false }, () => {}],
+    [
+        'asking for the window fails',
+        {},
+        (w) => {
+            w.api.windows.getLastFocused = async () => {
+                throw new Error('No current window')
+            }
+        },
+    ],
+    [
+        'tracking is paused',
+        {},
+        (w) => {
+            w.state.enabled = false
+            w.focused = false
+        },
+    ],
+]) {
+    test(`a keep-alive sends nothing when ${when}`, async (t) => {
+        const w = await startBackground(t, options)
+        change(w)
+        w.at(20_000)
+        await keepAlive(w)
+        assert.equal(w.sends.length, 1)
+    })
+}

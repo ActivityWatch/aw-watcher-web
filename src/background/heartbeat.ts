@@ -551,6 +551,17 @@ export const heartbeatAlarmListener =
     await sendActiveTabHeartbeat(client, 'alarm')
   }
 
+// Sends a heartbeat only if the focus is not what the last one recorded, so that
+// asking often doesn't split events on a ticking title (#304).
+export const checkFocus = async (client: AWClient) => {
+  // A queued heartbeat may be about to record the change.
+  await heartbeatQueue
+  const recorded = (await getHeartbeatData(new Date()))?.focused
+  const focused = await getBrowserFocused()
+  if (recorded === undefined || focused === undefined) return
+  if (focused !== recorded) await sendActiveTabHeartbeat(client, 'focus check')
+}
+
 export const tabActivatedListener =
   (client: AWClient) =>
   async (activeInfo: browser.Tabs.OnActivatedActiveInfoType) => {
@@ -573,8 +584,8 @@ const FOCUS_SETTLE_MS = 200
 let focusTimer: ReturnType<typeof setTimeout> | undefined
 
 // The event is only a reason to sample now: what to record is asked for then. It
-// does not always come (Brave, when the app is hidden), and then the alarm
-// notices the change.
+// does not always come (Brave, when the app is hidden), which checkFocus makes up
+// for.
 export const windowFocusChangedListener = (client: AWClient) => () => {
   clearTimeout(focusTimer)
   focusTimer = setTimeout(() => {

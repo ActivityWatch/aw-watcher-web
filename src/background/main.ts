@@ -1,6 +1,7 @@
 import browser from 'webextension-polyfill'
 import config from '../config'
 import {
+  checkFocus,
   heartbeatAlarmListener,
   restoreTabTitles,
   sendInitialHeartbeat,
@@ -174,6 +175,9 @@ async function setupOffscreen() {
 
 browser.runtime.onMessage.addListener((message: any) => {
   if (message.type === 'KEEP_ALIVE') {
+    ready
+      .then(() => checkFocus(client))
+      .catch((err) => console.error('Could not check the focus:', err))
     return Promise.resolve({ status: 'ok' })
   }
   return undefined

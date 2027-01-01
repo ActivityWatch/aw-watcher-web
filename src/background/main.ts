@@ -7,6 +7,7 @@ import {
   tabActivatedListener,
   tabRemovedListener,
   tabUpdatedListener,
+  windowFocusChangedListener,
 } from './heartbeat'
 import {
   getClient,
@@ -122,6 +123,11 @@ browser.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 browser.tabs.onRemoved.addListener(async (tabId) => {
   await ready
   tabRemovedListener(tabId)
+})
+// Firefox for Android has no windows API.
+browser.windows?.onFocusChanged.addListener(async () => {
+  await ready
+  windowFocusChangedListener(client)()
 })
 
 console.debug('Setting up URL in window title')

@@ -582,6 +582,23 @@ export const tabActivatedListener =
     })
   }
 
+// Chromium can report "no window" on the way from one of its windows to another,
+// so let the focus settle before asking.
+const FOCUS_SETTLE_MS = 200
+let focusTimer: ReturnType<typeof setTimeout> | undefined
+
+// The event is only a reason to sample now: what to record is asked for then. It
+// does not always come (Brave, when the app is hidden), and then the alarm
+// notices the change.
+export const windowFocusChangedListener = (client: AWClient) => () => {
+  clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => {
+    sendActiveTabHeartbeat(client, 'focus change').catch((err) =>
+      console.error('Could not record a focus change:', err),
+    )
+  }, FOCUS_SETTLE_MS)
+}
+
 // A live-updating <title> (price tickers, timers, unread counters) changes every
 // second or two, and each change splits the event. Send at most one title-only
 // update per tab and URL per heartbeat interval; the heartbeat alarm still

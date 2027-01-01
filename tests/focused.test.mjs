@@ -6,7 +6,7 @@ import test from 'node:test'
 import { event, flush, loadModule } from './load-module.mjs'
 
 function setup(t, { windows = true } = {}) {
-    t.mock.timers.enable({ apis: ['Date'], now: 0 })
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 })
     const state = { enabled: true }
     const local = {
         get: async (keys) =>
@@ -136,3 +136,55 @@ for (const kind of ['alarm', 'activation', 'update']) {
         assert.equal(w.sends.at(-1).data.focused, true)
     })
 }
+
+// Lets the time pass that the listener waits for the focus to settle.
+async function settle(t) {
+    t.mock.timers.tick(200)
+    await flush()
+}
+
+test('a focus event records the change without waiting for the alarm', async (t) => {
+    const w = setup(t)
+    const onFocusChanged = w.heartbeat.windowFocusChangedListener({})
+    await w.alarm()
+    w.at(10_000)
+    w.focused = false
+    onFocusChanged()
+    await settle(t)
+    assert.deepEqual(w.spans(), [
+        [true, 0, 10_199],
+        [false, 10_200, 10_200],
+    ])
+})
+
+test('"no window" on the way to another window records no loss of focus', async (t) => {
+    const w = setup(t)
+    const onFocusChanged = w.heartbeat.windowFocusChangedListener({})
+    await w.alarm()
+    w.at(10_000)
+    // Chromium: WINDOW_ID_NONE first, the other window right after it.
+    w.focused = false
+    onFocusChanged(-1)
+    t.mock.timers.tick(20)
+    w.focused = true
+    w.tab = w.page(2)
+    onFocusChanged(2)
+    await settle(t)
+    assert.deepEqual(
+        w.sends.slice(1).map(({ data }) => [data.url, data.focused]),
+        [
+            ['https://1.test/', true],
+            ['https://2.test/', true],
+        ],
+    )
+})
+
+test('the focus is asked for, not taken from the event', async (t) => {
+    const w = setup(t)
+    await w.alarm()
+    w.at(10_000)
+    // WINDOW_ID_NONE, but the window is still focused.
+    w.heartbeat.windowFocusChangedListener({})(-1)
+    await settle(t)
+    assert.deepEqual(w.spans(), [[true, 0, 10_200]])
+})

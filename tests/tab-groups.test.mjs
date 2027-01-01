@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { chromiumPage } from './chromium-page.mjs'
 
 const SRC_DIR = fileURLToPath(new URL('../src/background/', import.meta.url))
 const require = createRequire(import.meta.url)
@@ -974,6 +975,28 @@ test('a tab that changed while its title was read is not sent', async (t) => {
     useTab(makeTab())
     await heartbeat.sendInitialHeartbeat(CLIENT)
     assert.deepEqual(sentData(), [])
+})
+
+test('a title cleared while it was read is sent without the URL suffix', async (t) => {
+    t.after(() => delete globalThis.originalTitle)
+    const page = chromiumPage({ title: 'Old' })
+    await page.inject()
+    const { title } = page.document
+    assert.equal(title, 'Old - example.com/')
+    globalThis.originalTitle = (_id, url, reported) =>
+        page.original(reported, url)
+
+    page.document.title = ''
+    await page.urlChanged()
+    useTab(makeTab({ title }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.deepEqual(sentData(), [{ ...BASE, title: 'Old' }])
+
+    page.document.title = 'New'
+    await page.urlChanged()
+    useTab(makeTab({ title: page.document.title }))
+    await heartbeat.sendInitialHeartbeat(CLIENT)
+    assert.equal(sentData().at(-1).title, 'New')
 })
 
 test('a title update that sends nothing does not suppress the next title', async (t) => {

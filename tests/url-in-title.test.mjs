@@ -1,209 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import vm from 'node:vm'
+import { chromiumPage } from './chromium-page.mjs'
 import { event, flush, loadModule } from './load-module.mjs'
-
-function chromiumPage({
-    url = 'https://example.com/',
-    title = 'Report - example.com/',
-    domainOnly = true,
-    exclusions = undefined,
-} = {}) {
-    const attributes = new Map()
-    const document = {
-        title,
-        head: {},
-        documentElement: {
-            getAttribute: (key) => attributes.get(key) ?? null,
-            setAttribute: (key, value) => attributes.set(key, value),
-            removeAttribute: (key) => attributes.delete(key),
-        },
-    }
-    const location = new URL(url)
-    let rejectInjection = false
-    let hangInjection = false
-    let lastInjection = null
-    const settings = {
-        urlInTitleDomainOnly: domainOnly,
-        captureExclusions: exclusions,
-    }
-    const storageChanged = event()
-    const navigation = event()
-    const messages = event()
-    const pageShows = event()
-    const timers = new Set()
-    // When set, storage reads wait until the test resolves them.
-    let pendingReads = null
-    const chrome = {
-        runtime: {
-            id: 'test-extension',
-            onMessage: {
-                addListener: messages.addListener,
-                removeListener() {},
-            },
-        },
-        storage: {
-            local: {
-                get: (key) => {
-                    const value = Object.fromEntries(
-                        [key].flat().map((k) => [k, settings[k]]),
-                    )
-                    if (!pendingReads) return Promise.resolve(value)
-                    return new Promise((resolve) =>
-                        pendingReads.push(() => resolve(value)),
-                    )
-                },
-            },
-            onChanged: {
-                addListener: storageChanged.addListener,
-                removeListener() {},
-            },
-        },
-        scripting: {
-            registerContentScripts() {},
-            executeScript: async (injection) => {
-                const { func, args, target } = injection
-                lastInjection = injection
-                assert.equal(target.tabId, 7)
-                if (rejectInjection) throw Error(rejectInjection)
-                // A renderer blocked by a dialog never settles the injection.
-                if (hangInjection) return new Promise(() => {})
-                // Serialization catches accidental closure references in injected code.
-                const result = vm.runInNewContext(
-                    `(${func.toString()})(...args)`,
-                    {
-                        location,
-                        document,
-                        args,
-                        URL,
-                    },
-                )
-                return [{ result }]
-            },
-        },
-    }
-    const module = loadModule(
-        'src/background/urlInTitle.ts',
-        {
-            'webextension-polyfill': {},
-            '../storage': {
-                getUrlInTitle: async () => true,
-                getUrlInTitleApplied: async () => false,
-            },
-        },
-        { chrome },
-    )
-    const page = {
-        document,
-        location,
-        rejectInjection: (message = 'Cannot access this page') => {
-            rejectInjection = message
-        },
-        hangInjection: () => {
-            hangInjection = true
-        },
-        lastInjection: () => lastInjection,
-        // Heartbeats pass the tab URL they captured with the title.
-        original: (snapshot = document.title, tabUrl = url) =>
-            module.originalTitle(7, tabUrl, snapshot),
-        // The content script reads its mode from storage before writing.
-        inject: async (globals = {}) => {
-            loadModule(
-                'src/content/urlInTitle.ts',
-                {},
-                {
-                    chrome,
-                    document,
-                    location,
-                    navigation: {
-                        addEventListener: (_type, listener) =>
-                            navigation.addListener(listener),
-                        removeEventListener() {},
-                    },
-                    addEventListener: (type, listener) => {
-                        if (type === 'pageshow') pageShows.addListener(listener)
-                    },
-                    removeEventListener() {},
-                    MutationObserver: class {
-                        observe() {}
-                        disconnect() {}
-                    },
-                    setInterval: (callback) => {
-                        timers.add(callback)
-                        return callback
-                    },
-                    clearInterval: (callback) => timers.delete(callback),
-                    ...globals,
-                },
-                (context) => {
-                    page.context = context
-                },
-            )
-            await flush()
-        },
-        controller: () => page.context.__awUrlInTitle,
-        // Models an extension reload: the injected script keeps running but
-        // its runtime loses its id.
-        orphan: () => {
-            delete chrome.runtime.id
-        },
-        // The reloaded extension injects a new copy, which gets a new runtime
-        // but finds the old copy's controller in the same isolated world.
-        reinject: async () => {
-            chrome.runtime = { ...chrome.runtime, id: 'test-extension' }
-            await page.inject({ __awUrlInTitle: page.controller() })
-        },
-        timers,
-        tick: () => [...timers].forEach((callback) => callback()),
-        holdReads: () => {
-            pendingReads = []
-            return pendingReads
-        },
-        message: async (message) => {
-            await messages.emit(message)
-        },
-        navigate: async (href) => {
-            location.href = href
-            await navigation.emit()
-        },
-        // The content script re-reads the enabled flag when a cached page
-        // returns, because the background's disable cleanup cannot reach it.
-        setEnabled: (value) => {
-            settings.urlInTitle = value
-        },
-        // A real setting change also fires storage.onChanged in the content
-        // script; setEnabled alone models only the bfcache re-read.
-        notifyEnabled: async (value) => {
-            settings.urlInTitle = value
-            await storageChanged.emit(
-                { urlInTitle: { newValue: value } },
-                'local',
-            )
-            await flush()
-        },
-        pageShow: async (persisted = true) => {
-            await pageShows.emit({ persisted })
-            await flush()
-        },
-        setExclusions: async (value) => {
-            settings.captureExclusions = value
-            await storageChanged.emit(
-                { captureExclusions: { newValue: value } },
-                'local',
-            )
-            await flush()
-        },
-        setDomainOnly: async (value) => {
-            settings.urlInTitleDomainOnly = value
-            await storageChanged.emit(
-                { urlInTitleDomainOnly: { newValue: value } },
-                'local',
-            )
-            await flush()
-        },
-    }
-    return page
-}
 
 test('a natural hostname suffix survives before and after content-script injection', async () => {
     const page = chromiumPage()
@@ -237,6 +35,116 @@ test('untitled pages keep the browser URL fallback instead of being dropped as s
         await page.original('https://example.com/notes.txt'),
         'https://example.com/notes.txt',
     )
+})
+
+for (const { mode, domainOnly, suffix } of [
+    { mode: 'domain-only', domainOnly: true, suffix: ' - example.com/' },
+    {
+        mode: 'full-URL',
+        domainOnly: false,
+        suffix: ' - https://example.com/docs?q=1',
+    },
+]) {
+    test(`a title captured just before the page cleared it loses our suffix (${mode})`, async () => {
+        const page = chromiumPage({
+            url: 'https://example.com/docs?q=1',
+            title: 'Old',
+            domainOnly,
+        })
+        await page.inject()
+        const snapshot = page.document.title
+        assert.equal(snapshot, `Old${suffix}`)
+
+        page.document.title = ''
+        await page.urlChanged()
+        assert.equal(page.document.title, '')
+        assert.equal(await page.original(snapshot), 'Old')
+        // So does a title from before the last write.
+        assert.equal(await page.original(`A - B${suffix}`), 'A - B')
+        // The browser's own fallback for the now untitled page is kept.
+        assert.equal(
+            await page.original('example.com/docs?q=1'),
+            'example.com/docs?q=1',
+        )
+    })
+
+    test(`text a page adds around our title leaves one suffix (${mode})`, async () => {
+        for (const [before, after] of [
+            ['', '!'],
+            ['', ' updated'],
+            ['(1) ', ''],
+            ['(', ')'],
+        ]) {
+            const page = chromiumPage({
+                url: 'https://example.com/docs?q=1',
+                title: 'Chat',
+                domainOnly,
+            })
+            await page.inject()
+            page.document.title = `${before}${page.document.title}${after}`
+            const own = `${before}Chat${after}`
+            // Captured before the content script reacts, and after.
+            assert.equal(await page.original(), own)
+            await page.urlChanged()
+            assert.equal(page.document.title, own + suffix)
+            assert.equal(await page.original(), own)
+            // Turning the option off leaves no URL behind.
+            await page.notifyEnabled(false)
+            assert.equal(page.document.title, own)
+        }
+    })
+}
+
+test('a truncated title captured just before the page cleared it is recovered', async () => {
+    const url = `https://example.com/dashboard?state=${'x'.repeat(4200)}`
+    const page = chromiumPage({ url, title: 'Dashboard', domainOnly: false })
+    await page.inject()
+    const reported = page.document.title.slice(0, 4096)
+    page.document.title = 'New'
+    await page.urlChanged()
+    const newer = page.document.title.slice(0, 4096)
+    page.document.title = ''
+    await page.urlChanged()
+    assert.equal(await page.original(newer, url), 'New')
+    assert.equal(await page.original(reported, url), 'Dashboard')
+})
+
+test('a long page title with no separator is recovered from the marker when cleared', async () => {
+    const own = 'x'.repeat(4200)
+    const page = chromiumPage({ title: own })
+    await page.inject()
+    assert.ok(page.document.title.length > 4096)
+    const reported = page.document.title.slice(0, 4096)
+    page.document.title = ''
+    await page.urlChanged()
+    assert.equal(await page.original(reported), own)
+})
+
+test('a URL fallback that looks like our suffix is always recorded', async () => {
+    const url = 'https://www.example.com/a%20-%20www.example.com/'
+    const fallback = 'example.com/a - www.example.com/'
+    const untitled = chromiumPage({ url, title: '' })
+    await untitled.inject()
+    assert.equal(await untitled.original(fallback, url), fallback)
+
+    // Once we have written to the page, the ending may be ours.
+    const cleared = chromiumPage({ url, title: 'Old' })
+    await cleared.inject()
+    cleared.document.title = ''
+    await cleared.urlChanged()
+    assert.equal(await cleared.original(fallback, url), 'example.com/a')
+})
+
+test('a page that blanks its title and puts it back gets one suffix', async () => {
+    const page = chromiumPage({ title: 'Chat' })
+    await page.inject()
+    const saved = page.document.title
+    page.document.title = ''
+    await page.urlChanged()
+    page.document.title = saved
+    await page.urlChanged()
+    assert.equal(page.document.title, 'Chat - example.com/')
+    assert.equal(await page.original(), 'Chat')
 })
 
 test('a failed injection strips a recognised suffix instead of recording it', async () => {

@@ -14,6 +14,7 @@ import {
   getCaptureExclusions,
   getStripUrlPath,
   getEnabled,
+  getHeartbeatAt,
   getHeartbeatData,
   getProfileName,
   getReferrerEnabled,
@@ -360,13 +361,21 @@ async function heartbeat(
   const previousData = await getHeartbeatData(now)
   // A loss of focus is noticed late. Record it from when focus was last seen,
   // so that no focused time is added that may not have happened.
-  const changedAt =
-    previousData?.focused &&
-    focused === false &&
-    focusSeenAt &&
-    focusSeenAt < now
-      ? focusSeenAt
-      : now
+  let changedAt = now
+  let closePrevious = true
+  if (previousData?.focused && focused === false) {
+    const previousAt = await getHeartbeatAt()
+    // focusSeenAt is gone after a restart of the background script, and newer
+    // than this sample if focus came back while it waited in the queue. Only
+    // the last heartbeat is certain then.
+    const seenAt =
+      focusSeenAt && focusSeenAt < now ? focusSeenAt.getTime() : previousAt
+    if (seenAt !== undefined && seenAt < now.getTime())
+      changedAt = new Date(seenAt)
+    // The previous event reaches previousAt already. A heartbeat before the
+    // start of an event is not merged into it, but stored as a row of its own.
+    closePrevious = previousAt === undefined || previousAt < changedAt.getTime()
+  }
   if (isCaptureExcluded(tab.url, exclusions)) {
     // Close the previous event before the gap. Without this, the last
     // heartbeat for the permitted page stays at its previous timestamp and
@@ -387,7 +396,11 @@ async function heartbeat(
     // old page available to replay across later excluded samples. Even a
     // return to the same URL must start a fresh pulse.
     await setHeartbeatData(null)
-    if (previousData && !isExcludedEvent(previousData, exclusions)) {
+    if (
+      previousData &&
+      closePrevious &&
+      !isExcludedEvent(previousData, exclusions)
+    ) {
       prepareRememberedEvent(previousData, exclusions, await getStripUrlPath())
       console.debug(
         `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
@@ -464,7 +477,12 @@ async function heartbeat(
   if (previousData) {
     prepareRememberedEvent(previousData, exclusions, stripUrlPath)
   }
-  if (previousData && !previousExcluded && !deepEqual(previousData, data)) {
+  if (
+    previousData &&
+    closePrevious &&
+    !previousExcluded &&
+    !deepEqual(previousData, data)
+  ) {
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,
     )

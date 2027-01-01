@@ -70,13 +70,16 @@ function setup(t, { windows = true, background = false } = {}) {
         w.sends.push({ time, data: structuredClone(data) })
         const last = w.events.at(-1)
         const key = JSON.stringify(data)
-        if (last?.key === key && time <= last.end + pulse * 1000)
+        if (
+            last?.key === key &&
+            time >= last.start &&
+            time <= last.end + pulse * 1000
+        )
             last.end = Math.max(last.end, time)
         else w.events.push({ key, data, start: time, end: time })
     }
-    const heartbeat = loadModule(
-        `src/background/${background ? 'main' : 'heartbeat'}.ts`,
-        {
+    const load = () =>
+        loadModule(`src/background/${background ? 'main' : 'heartbeat'}.ts`, {
             'webextension-polyfill': { __esModule: true, default: api },
             'aw-client': {},
             './client': {
@@ -91,16 +94,17 @@ function setup(t, { windows = true, background = false } = {}) {
                 originalTitle: async (_id, _url, title) => title,
                 setupUrlInTitle() {},
             },
-        },
-    )
+        })
     return Object.assign(w, {
         api,
         state,
         page,
-        heartbeat,
+        heartbeat: load(),
+        // Not with main.ts, whose listeners would stay.
+        restart: () => (w.heartbeat = load()),
         at: (ms) => t.mock.timers.setTime(ms),
         alarm: () =>
-            heartbeat.heartbeatAlarmListener({})({ name: 'heartbeat' }),
+            w.heartbeat.heartbeatAlarmListener({})({ name: 'heartbeat' }),
         spans: () =>
             w.events.map(({ data, start, end }) => [data.focused, start, end]),
     })
@@ -287,6 +291,55 @@ test('without a keep-alive a backdated loss leaves no gap before the next alarm'
     ])
 })
 
+test('a loss found after a restart counts from the last heartbeat', async (t) => {
+    const w = setup(t)
+    await w.alarm()
+    w.at(60_000)
+    await w.alarm()
+    w.restart()
+    // Lost at 65 s without an event.
+    w.at(65_000)
+    w.focused = false
+    w.at(120_000)
+    await w.alarm()
+    assert.deepEqual(w.spans(), [
+        [true, 0, 60_000],
+        [false, 60_000, 120_000],
+    ])
+})
+
+test('focus that came back while a sample waited does not count it as focused', async (t) => {
+    const w = await startBackground(t)
+    let release
+    w.sending = () =>
+        new Promise((resolve) => {
+            w.sending = undefined
+            release = resolve
+        })
+    w.at(60_000)
+    const alarm = w.api.alarms.onAlarm.emit({ name: 'heartbeat' })
+    await flush()
+    // Lost at 62 s without an event; a title update then waits for the server.
+    w.at(62_000)
+    w.focused = false
+    w.at(66_000)
+    w.tab.title = 'new'
+    const update = w.api.tabs.onUpdated.emit(1, { title: 'new' }, w.tab)
+    await flush()
+    w.at(68_000)
+    w.focused = true
+    await w.api.windows.onFocusChanged.emit(1)
+    await settle(t)
+    release()
+    await Promise.all([alarm, update])
+    await flush()
+    assert.deepEqual(w.spans(), [
+        [true, 0, 60_000],
+        [false, 60_000, 68_199],
+        [true, 68_200, 68_200],
+    ])
+})
+
 test('a loss noticed after hours of sleep does not cover the sleep', async (t) => {
     const w = await startBackground(t)
     w.at(5_000)
@@ -346,6 +399,15 @@ test('a loss found on an excluded page closes the event where focus was last see
     assert.deepEqual(w.spans(), [[true, 0, 4_999]])
 })
 
+test('a loss on an excluded page leaves an event of one heartbeat alone', async (t) => {
+    const w = await startBackground(t)
+    w.state.captureExclusions = { hostnames: ['2.test'], urlPrefixes: [] }
+    w.at(3_000)
+    w.focused = false
+    await activate(w, 2)
+    assert.deepEqual(w.spans(), [[true, 0, 0]])
+})
+
 test('the offscreen document gets each change of focus recorded within 5 s', async (t) => {
     const w = await startBackground(t)
     loadModule(
@@ -392,11 +454,11 @@ test('checks that overlap while the server is slow send a change once', async (t
     release()
     await alarm
     await flush()
-    // Startup, the alarm, then the end of the old event and the new one, which
-    // is sent again to reach the present.
+    // Startup, the alarm, then the new event, which is sent again to reach the
+    // present. The old one already ends where focus was last seen.
     assert.deepEqual(
         w.sends.map(({ data }) => data.focused),
-        [true, true, true, false, false],
+        [true, true, false, false],
     )
 })
 

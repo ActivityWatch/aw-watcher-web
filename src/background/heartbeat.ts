@@ -759,6 +759,8 @@ export const windowFocusChangedListener =
     const now = new Date()
     const lost = windowId === browser.windows.WINDOW_ID_NONE
     const onlyWhenFocused = getTrackOnlyWhenFocused()
+    // Not awaited when the queue skips the event, e.g. while paused.
+    onlyWhenFocused.catch(() => undefined)
     const lookup = lost
       ? undefined
       : lookupTabAtEventTime(getActiveTab(windowId))

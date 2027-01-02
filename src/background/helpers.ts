@@ -23,6 +23,9 @@ export const getTab = (id: number) => browser.tabs.get(id)
 export const getTabs = (query: browser.Tabs.QueryQueryInfoType = {}) =>
   browser.tabs.query(query)
 
+export const getActiveTab = (windowId: number) =>
+  browser.tabs.query({ active: true, windowId }).then(([tab]) => tab)
+
 // tabs.query({}) returns every tab with everything about it. In Firefox that
 // includes each favicon as a data: URL, so asking only for the number of tabs
 // copied 4 MB per tab switch for somebody with 3,371 tabs (#193). Follow the tabs

@@ -197,6 +197,10 @@ export const setHeartbeatData = (
     heartbeatData,
     heartbeatAt: at?.getTime() ?? null,
   })
+export const getHeartbeatTime = (): Promise<number | null | undefined> =>
+  browser.storage.local
+    .get('heartbeatAt')
+    .then((_) => _.heartbeatAt as number | null | undefined)
 
 type BrowserName = string
 type StorageData = { [key: string]: any }
@@ -362,3 +366,12 @@ export const getFirefoxTitlePrefaces = (): Promise<Record<string, string>> =>
 export const setFirefoxTitlePrefaces = (
   firefoxTitlePrefaces: Record<string, string>,
 ) => browser.storage.local.set({ firefoxTitlePrefaces })
+
+type TrackOnlyWhenFocused = boolean
+export const getTrackOnlyWhenFocused = (): Promise<TrackOnlyWhenFocused> =>
+  browser.storage.local
+    .get('trackOnlyWhenFocused')
+    .then((data: StorageData) => Boolean(data.trackOnlyWhenFocused))
+export const setTrackOnlyWhenFocused = (
+  trackOnlyWhenFocused: TrackOnlyWhenFocused,
+) => browser.storage.local.set({ trackOnlyWhenFocused })

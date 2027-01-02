@@ -24,6 +24,8 @@ import {
   getShowDomainTime,
   setShowDomainTime,
   forgetSharedBucketSightings,
+  getTrackOnlyWhenFocused,
+  setTrackOnlyWhenFocused,
 } from '../storage'
 import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
 import config from '../config'
@@ -85,6 +87,10 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const profileNameInput =
     document.querySelector<HTMLInputElement>('#profileName')
   const profileName = profileNameInput?.value ?? ''
+  const trackOnlyWhenFocusedInput = document.querySelector<HTMLInputElement>(
+    '#trackOnlyWhenFocused',
+  )
+  const trackOnlyWhenFocused = trackOnlyWhenFocusedInput?.checked ?? false
 
   const referrerInput =
     document.querySelector<HTMLInputElement>('#referrerEnabled')
@@ -211,6 +217,7 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     }
     await setUrlInTitleDomainOnly(urlInTitleDomainOnly)
     await setUrlInTitle(urlInTitle)
+    await setTrackOnlyWhenFocused(trackOnlyWhenFocused)
     await reloadExtension()
     button.textContent = 'Save'
     button.classList.add('accept')
@@ -340,6 +347,13 @@ async function restoreOptions(): Promise<void> {
       domainOnlyInput.checked = await getUrlInTitleDomainOnly()
     }
     toggleDomainOnlyInput()
+
+    const trackOnlyWhenFocusedInput = document.querySelector<HTMLInputElement>(
+      '#trackOnlyWhenFocused',
+    )
+    if (trackOnlyWhenFocusedInput) {
+      trackOnlyWhenFocusedInput.checked = await getTrackOnlyWhenFocused()
+    }
   } catch (error) {
     console.error('Failed to restore options:', error)
     throw error

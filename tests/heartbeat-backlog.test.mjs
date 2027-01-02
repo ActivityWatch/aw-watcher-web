@@ -56,8 +56,10 @@ export const getCaptureExclusions = async () => ({ hostnames: [], urlPrefixes: [
 export const getEnabled = async () => state.enabled
 export const getProfileName = async () => state.profile
 export const getStripUrlPath = async () => false
+export const getTrackOnlyWhenFocused = async () => false
 export const getReferrerEnabled = async () => false
 export const getHeartbeatData = async () => state.heartbeatData
+export const getHeartbeatTime = async () => undefined
 export const setHeartbeatData = async (data) => {
   state.heartbeatData = data
 }

@@ -61,6 +61,7 @@ function setup(state) {
         navigator,
     })
     const awClient = {
+        baseURL: 'http://127.0.0.1:5600',
         heartbeat: async (bucketId, _pulsetime, event) => {
             sent.push([bucketId, event.data.profile])
             return event
@@ -269,6 +270,7 @@ test('first heartbeat to a newly created profile bucket does not record a shared
         ensureBucket: async (bucketId) => {
             buckets.add(bucketId)
         },
+        baseURL: 'http://127.0.0.1:5600',
         heartbeat: async (bucketId, _pulsetime, event) => {
             if (!buckets.has(bucketId)) {
                 const err = new Error('Not Found')
@@ -351,6 +353,7 @@ test('a transient retry failure on an existing bucket still records a shared-buc
     let attempts = 0
     const awClient = {
         ensureBucket: async () => {},
+        baseURL: 'http://127.0.0.1:5600',
         heartbeat: async (_bucketId, _pulsetime, event) => {
             attempts += 1
             if (attempts === 1) throw new Error('ETIMEDOUT')

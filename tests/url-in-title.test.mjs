@@ -65,7 +65,7 @@ function chromiumPage({
                 const { func, args, target } = injection
                 lastInjection = injection
                 assert.equal(target.tabId, 7)
-                if (rejectInjection) throw Error('Cannot access this page')
+                if (rejectInjection) throw Error(rejectInjection)
                 // A renderer blocked by a dialog never settles the injection.
                 if (hangInjection) return new Promise(() => {})
                 // Serialization catches accidental closure references in injected code.
@@ -75,6 +75,7 @@ function chromiumPage({
                         location,
                         document,
                         args,
+                        URL,
                     },
                 )
                 return [{ result }]
@@ -95,8 +96,8 @@ function chromiumPage({
     const page = {
         document,
         location,
-        rejectInjection: () => {
-            rejectInjection = true
+        rejectInjection: (message = 'Cannot access this page') => {
+            rejectInjection = message
         },
         hangInjection: () => {
             hangInjection = true
@@ -238,10 +239,12 @@ test('untitled pages keep the browser URL fallback instead of being dropped as s
     )
 })
 
-test('restricted pages preserve natural hostname-like titles', async () => {
+test('a failed injection strips a recognised suffix instead of recording it', async () => {
     const page = chromiumPage()
     page.rejectInjection()
-    assert.equal(await page.original(), 'Report - example.com/')
+    // Without the DOM marker a natural suffix-like ending cannot be told
+    // from one we wrote, so the recognised suffix is stripped (#341).
+    assert.equal(await page.original(), 'Report')
 })
 
 test('an injection that never settles strips the known suffix instead of recording the URL', async () => {
@@ -299,11 +302,13 @@ test('a live content script drops its suffix when the option is turned off', asy
     assert.equal(page.document.title, 'Report')
 })
 
-test('a response from a navigated document does not rewrite the old event', async () => {
+test('a response from a navigated document recovers the old event title', async () => {
     const page = chromiumPage()
     await page.inject()
     page.location.href = 'https://example.com/new-document'
-    assert.equal(await page.original(), undefined)
+    // The new document's title must not rewrite the old event, but the
+    // snapshot's recognisable suffix is stripped so the visit is not lost.
+    assert.equal(await page.original(), 'Report - example.com/')
 })
 
 test('a replaced title marker makes the previous snapshot stale', async () => {
@@ -774,4 +779,94 @@ test('the copy from before an extension reload does not undo the new one', async
     page.tick()
     assert.equal(page.document.title, 'Report - example.com/')
     assert.equal(page.timers.size, 1)
+})
+
+test('#341: a page left while its heartbeat is queued keeps its own title', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/',
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    assert.equal(page.document.title, 'One - https://one.test/')
+    page.location.href = 'https://two.test/'
+    assert.equal(
+        await page.original('One - https://one.test/', 'https://one.test/'),
+        'One',
+    )
+})
+
+test('#341: a tab closed while queued is recorded without the added URL', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/',
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    page.rejectInjection('No tab with id: 7')
+    assert.equal(
+        await page.original('One - https://one.test/', 'https://one.test/'),
+        'One',
+    )
+})
+
+test('#341: a credential-bearing tab URL still reads the marked title', async () => {
+    const page = chromiumPage({
+        url: 'http://site.test/a',
+        title: 'Page',
+        domainOnly: false,
+    })
+    await page.inject()
+    assert.equal(page.document.title, 'Page - http://site.test/a')
+    assert.equal(
+        await page.original(
+            'Page - http://site.test/a',
+            'http://user:pw@site.test/a',
+        ),
+        'Page',
+    )
+})
+
+test('#341: a 4096-char truncated full-URL title still strips the suffix after navigation', async () => {
+    const longUrl = `https://one.test/${'a'.repeat(4100)}`
+    const page = chromiumPage({
+        url: longUrl,
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    page.location.href = 'https://two.test/'
+    const truncated = `One - ${longUrl}`.slice(0, 4096)
+    assert.equal(truncated.length, 4096)
+    assert.equal(await page.original(truncated, longUrl), 'One')
+})
+
+test('#341: a mismatched SPA navigation snapshot with an unrecognised suffix is rejected', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/secret?token=abc',
+        title: 'One',
+        domainOnly: false,
+    })
+    await page.inject()
+    page.location.href = 'https://two.test/'
+    assert.equal(
+        await page.original(
+            'One - https://one.test/secret?token=abc',
+            'https://one.test/next',
+        ),
+        undefined,
+    )
+})
+
+test('#341: a navigated-away snapshot with no recognised suffix is rejected', async () => {
+    const page = chromiumPage({
+        url: 'https://one.test/page',
+        title: 'Plain Title',
+        domainOnly: false,
+    })
+    page.location.href = 'https://two.test/'
+    assert.equal(
+        await page.original('Plain Title', 'https://one.test/page'),
+        undefined,
+    )
 })

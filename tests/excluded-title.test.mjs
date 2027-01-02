@@ -46,7 +46,7 @@ function setup({
             './helpers': {
                 getActiveWindowTab: async () => current,
                 getTab: async () => current,
-                getTabs: async () => [current],
+                getTabCount: async () => 1,
                 getTabGroup: async () => undefined,
                 sanitizeUrl: loadModule('src/background/helpers.ts', {
                     'webextension-polyfill': {},

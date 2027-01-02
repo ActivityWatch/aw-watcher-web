@@ -23,6 +23,69 @@ export const getTab = (id: number) => browser.tabs.get(id)
 export const getTabs = (query: browser.Tabs.QueryQueryInfoType = {}) =>
   browser.tabs.query(query)
 
+// tabs.query({}) returns every tab with everything about it. In Firefox that
+// includes each favicon as a data: URL, so asking only for the number of tabs
+// copied 4 MB per tab switch for somebody with 3,371 tabs (#193). Follow the tabs
+// as they open and close instead, and ask again now and then in case an event
+// was missed.
+const RECOUNT_MS = 60 * 60 * 1000
+
+let countOpenTabs = async () => (await getTabs()).length
+
+export const getTabCount = () => countOpenTabs()
+
+// Call this while the background script loads, so that no event is missed.
+export function trackTabCount() {
+  let open = new Set<number>()
+  // Since the last query began: its answer may be older than these.
+  const opened = new Set<number>()
+  const closed = new Set<number>()
+  let query: Promise<void> | undefined
+  let queriedAt = 0
+
+  const onOpened = (id: number) => {
+    if (closed.has(id)) return
+    opened.add(id)
+    open.add(id)
+  }
+  const onClosed = (id: number) => {
+    closed.add(id)
+    open.delete(id)
+  }
+  browser.tabs.onCreated.addListener(({ id }) => {
+    if (id !== undefined) onOpened(id)
+  })
+  browser.tabs.onRemoved.addListener((id) => onClosed(id))
+  // Chromium can give a tab a new id when it shows a prerendered page.
+  browser.tabs.onReplaced?.addListener((added, removed) => {
+    onClosed(removed)
+    onOpened(added)
+  })
+
+  const queryTabs = async () => {
+    opened.clear()
+    closed.clear()
+    const tabs = await getTabs()
+    const ids = tabs.flatMap(({ id }) => (id === undefined ? [] : [id]))
+    open = new Set([...ids, ...opened].filter((id) => !closed.has(id)))
+  }
+
+  countOpenTabs = async () => {
+    if (!query || Date.now() - queriedAt >= RECOUNT_MS) {
+      queriedAt = Date.now()
+      query = queryTabs()
+    }
+    const current = query
+    try {
+      await current
+    } catch (error) {
+      if (query === current) query = undefined
+      throw error
+    }
+    return open.size
+  }
+}
+
 export const getActiveWindowTab = async (): Promise<
   browser.Tabs.Tab | undefined
 > => {
@@ -178,23 +241,21 @@ export function emitNotification(title: string, message: string) {
 export const getBrowser = async (): Promise<string> => {
   const storedName = await getBrowserName()
   if (storedName) {
-    const detectedName = detectBrowser()
-    // Before the Edge check above, Edge's UA (which contains 'Chrome') was
-    // auto-detected as 'chrome' and persisted, so existing Edge installs keep
-    // writing to the Chrome bucket. Repair that stale automatic choice, but
-    // never override a name the user picked explicitly in the settings page.
-    if (
-      storedName === 'chrome' &&
-      detectedName === 'edge' &&
-      !(await getBrowserNameUserSelected())
-    ) {
-      await setBrowserName(detectedName)
-      return detectedName
+    // Edge (before 0.6.1) and Vivaldi were auto-detected as 'chrome', and that
+    // name was persisted, so existing installs keep writing to the Chrome
+    // bucket. Repair that stale automatic choice, but never override a name
+    // the user picked explicitly in the settings page.
+    if (storedName === 'chrome' && !(await getBrowserNameUserSelected())) {
+      const detectedName = await detectBrowserName()
+      if (detectedName === 'edge' || detectedName === 'vivaldi') {
+        await setBrowserName(detectedName)
+        return detectedName
+      }
     }
     return storedName
   }
 
-  let browserName = detectBrowser()
+  let browserName = await detectBrowserName()
   // Refine Firefox-family detection so forks like Zen get their own bucket.
   if (browserName === 'firefox') {
     browserName = await refineFirefoxFork()
@@ -204,7 +265,25 @@ export const getBrowser = async (): Promise<string> => {
   return browserName
 }
 
-// FIXME: Detect Vivaldi? It seems to be intentionally impossible
+// Vivaldi claims to be Chrome in its user agent and its client hints. But it
+// adds a field of its own, vivExtData, to the windows that extensions see.
+const isVivaldi = async (): Promise<boolean> => {
+  try {
+    const windows = await browser.windows.getAll()
+    return windows.some((window) => 'vivExtData' in window)
+  } catch (e) {
+    console.debug('Could not look for Vivaldi windows', e)
+    return false
+  }
+}
+
+const detectBrowserName = async (): Promise<string> => {
+  const browserName = detectBrowser()
+  return browserName === 'chrome' && (await isVivaldi())
+    ? 'vivaldi'
+    : browserName
+}
+
 export const detectBrowser = () => {
   if ((navigator as any).brave?.isBrave()) {
     return 'brave'

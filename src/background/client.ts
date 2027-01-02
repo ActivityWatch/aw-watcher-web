@@ -3,7 +3,7 @@ import config from '../config'
 import { AWClient, FetchError, IEvent } from 'aw-client'
 import retry from 'p-retry'
 import { emitNotification, getBrowser, logHttpError } from './helpers'
-import { serverBaseUrl } from './serverUrl'
+import { serverBaseUrl, withoutDashboardToken } from './serverUrl'
 import {
   addSharedBucketSighting,
   getApiKey,
@@ -125,6 +125,17 @@ function httpStatus(err: unknown) {
   return (err as { response?: { status?: number } })?.response?.status
 }
 
+// Everything that holds an address, or a title that can be one.
+function recordedData(data: IEvent['data'], baseURL: string): IEvent['data'] {
+  const recorded = { ...data }
+  for (const key of ['url', 'title', 'referrer']) {
+    const value = recorded[key]
+    if (typeof value === 'string')
+      recorded[key] = withoutDashboardToken(value, baseURL)
+  }
+  return recorded
+}
+
 // The server answered and said no. Asking again gets the same answer, and
 // until the failure is stored the popup still says Connected.
 function isRefusal(err: unknown) {
@@ -146,7 +157,7 @@ export async function sendHeartbeat(
   return retry(
     () =>
       client.heartbeat(bucketId, pulsetime, {
-        data,
+        data: recordedData(data, client.baseURL),
         duration: 0,
         timestamp,
       }),

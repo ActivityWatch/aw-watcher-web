@@ -17,3 +17,24 @@ export function serverBaseUrl(port: unknown, testing: boolean): string {
   const effective = configured ?? (testing ? TESTING_PORT : DEFAULT_PORT)
   return `http://127.0.0.1:${effective}`
 }
+
+/**
+ * Addresses of the user's own dashboard are recorded without their `token`
+ * parameter. Also takes a title, as browsers show the address until a page has
+ * one. Other hosts, ports and parameters are not ours to change.
+ */
+export function withoutDashboardToken(text: string, baseURL: string): string {
+  const port = new URL(baseURL).port
+  const own = new RegExp(
+    `^(?:view-source:)?(?:http://)?(?:localhost|127\\.0\\.0\\.1|\\[::1\\])${
+      port === '' ? '(?::80)?' : `:${port}`
+    }(?=[/?#]|$)`,
+    'i',
+  )
+  if (!own.test(text)) return text
+  const [, page, query, fragment] = /^([^?#]*)\??([^#]*)(.*)$/s.exec(text)!
+  const params = query.split('&')
+  const kept = params.filter((param) => param.split('=')[0] !== 'token')
+  if (kept.length === params.length) return text
+  return page + (kept.length ? `?${kept.join('&')}` : '') + fragment
+}

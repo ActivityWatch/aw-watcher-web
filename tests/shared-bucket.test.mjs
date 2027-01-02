@@ -354,3 +354,33 @@ for (const [setter, same, other] of [
         assert.equal((await a.storage.getSharedBucket()).notified, true)
     })
 }
+
+test("the user's own dashboard is recorded without its token", async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/'])
+    const [{ stub, client, heartbeat }] = profiles
+    stub.store.serverPort = 5700
+    const aw = client.getClient()
+    await client.loadClientSettings(aw)
+    const visit = async (url, title) => {
+        Object.assign(stub.page, { url, title })
+        await heartbeat.heartbeatAlarmListener(aw)({ name: 'heartbeat' })
+        t.mock.timers.tick(5000)
+    }
+    // Until the page has a title, browsers show its address.
+    await visit(
+        'http://localhost:5700/?token=secret-key#/home',
+        'localhost:5700/?token=secret-key#/home',
+    )
+    await visit('http://localhost:5700/#/home', 'ActivityWatch')
+    await visit('http://localhost:5600/?token=other', 'Something else')
+    assert.deepEqual(
+        server.events.map(({ data }) => [data.url, data.title]),
+        [
+            ['http://localhost:5700/#/home', 'localhost:5700/#/home'],
+            ['http://localhost:5700/#/home', 'ActivityWatch'],
+            ['http://localhost:5600/?token=other', 'Something else'],
+        ],
+    )
+    const sent = fetch.mock.calls.map((c) => c.arguments[1].body).join()
+    assert.ok(!sent.includes('secret-key'))
+})

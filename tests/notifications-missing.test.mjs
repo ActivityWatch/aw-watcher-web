@@ -162,10 +162,12 @@ const { client, browser, storage } = fixture
 after(() => fixture.cleanup())
 
 const okClient = () => ({
+    baseURL: 'http://127.0.0.1:5600',
     heartbeat: async () => {},
     ensureBucket: async () => {},
 })
 const failingClient = () => ({
+    baseURL: 'http://127.0.0.1:5600',
     heartbeat: async () => {
         throw new Error('connection refused')
     },
@@ -288,6 +290,7 @@ test('failed send records status 0 for an unreachable server, before the flag', 
 
 test('failed send records the HTTP status of a rejected request', async () => {
     const awClient = {
+        baseURL: 'http://127.0.0.1:5600',
         heartbeat: async () => {
             throw new fixture.awClient.FetchError(403)
         },

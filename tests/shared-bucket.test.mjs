@@ -384,3 +384,20 @@ test("the user's own dashboard is recorded without its token", async (t) => {
     const sent = fetch.mock.calls.map((c) => c.arguments[1].body).join()
     assert.ok(!sent.includes('secret-key'))
 })
+
+test('a dashboard tab that only loses its token stays one event', async (t) => {
+    const { server, profiles } = await open(t, ['https://a.test/'])
+    const [{ stub, client, heartbeat, warns }] = profiles
+    const alarm = heartbeat.heartbeatAlarmListener(client.getClient())
+    for (const query of ['?token=secret-key', '?token=secret-key', '', '']) {
+        const url = `http://127.0.0.1:5600/${query}#/home`
+        Object.assign(stub.page, { url, title: 'ActivityWatch' })
+        await alarm({ name: 'heartbeat' })
+        t.mock.timers.tick(15_000)
+    }
+    assert.deepEqual(
+        server.events.map(({ data, duration }) => [data.url, duration]),
+        [['http://127.0.0.1:5600/#/home', 45]],
+    )
+    assert.equal(await warns(), false)
+})

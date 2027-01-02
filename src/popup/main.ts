@@ -158,10 +158,14 @@ async function renderDomainTime() {
       active: true,
       currentWindow: true,
     })
-    const request = buildDomainTimeQuery(await getBucketId(), tab?.url, {
-      browser: await getBrowser(),
-      hostname: await getHostname(),
-    })
+    const request = buildDomainTimeQuery(
+      await getBucketId(await getProfileName()),
+      tab?.url,
+      {
+        browser: await getBrowser(),
+        hostname: await getHostname(),
+      },
+    )
     if (!request) return
 
     line.hidden = false

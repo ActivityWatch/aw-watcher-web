@@ -44,11 +44,11 @@ opens, not a background polling loop.
 
 The total is what the web UI counts for this browser: the time its window was in
 front with the site open while you were not away, so it needs the window and AFK
-watchers on the same computer. It uses this browser's bucket across profiles,
-includes all ports on the hostname, and keeps subdomains separate. Internal
-pages and non-HTTP(S) URLs do not show a total. If the server or a bucket is
-unavailable, the popup shows an unavailable message rather than a misleading
-zero.
+watchers on the same computer. In a profile with a name it counts that profile
+only, without a name all profiles that have none. It includes all ports on the
+hostname, and keeps subdomains separate. Internal pages and non-HTTP(S) URLs do
+not show a total. If the server or a bucket is unavailable, the popup shows an
+unavailable message rather than a misleading zero.
 
 The option is not offered in Firefox: recent aw-server releases restrict the
 built-in `moz-extension://*` allowance to watcher writes and server info, so the

@@ -121,6 +121,10 @@ async function checkSharedBucket(
   }
 }
 
+function httpStatus(err: unknown) {
+  return (err as { response?: { status?: number } })?.response?.status
+}
+
 // Everything that holds an address, or a title that can be one.
 function recordedData(data: IEvent['data'], baseURL: string): IEvent['data'] {
   const recorded = { ...data }
@@ -135,7 +139,7 @@ function recordedData(data: IEvent['data'], baseURL: string): IEvent['data'] {
 // The server answered and said no. Asking again gets the same answer, and
 // until the failure is stored the popup still says Connected.
 function isRefusal(err: unknown) {
-  const status = (err as { response?: { status?: number } })?.response?.status
+  const status = httpStatus(err)
   return status === 401 || status === 403
 }
 
@@ -149,6 +153,7 @@ export async function sendHeartbeat(
 ) {
   const hostname = (await getHostname()) ?? 'unknown'
   const syncStatus = await getSyncStatus()
+  let bucketCreated = false
   return retry(
     () =>
       client.heartbeat(bucketId, pulsetime, {
@@ -161,12 +166,16 @@ export async function sendHeartbeat(
       shouldRetry: (err) => !isRefusal(err),
       onFailedAttempt: async (err) => {
         if (isRefusal(err)) return
-        await ensureBucket(client, bucketId, hostname).catch(() => {})
+        await ensureBucket(client, bucketId, hostname)
+          .then(() => {
+            if (httpStatus(err) === 404) bucketCreated = true
+          })
+          .catch(() => {})
       },
     },
   )
     .then(async (stored: IEvent | void) => {
-      if (extendsLastEvent && stored) {
+      if (extendsLastEvent && !bucketCreated && stored) {
         // The event was delivered: a failure here is not a server outage.
         await checkSharedBucket(stored, timestamp, pulsetime, syncStatus).catch(
           (err) => console.error('Failed to check the bucket:', err),
@@ -207,10 +216,25 @@ export const trackHostnameLookup = <T>(lookup: Promise<T>): Promise<T> => {
   return lookup
 }
 
-export const getBucketId = async (): Promise<string> => {
+// Bucket ids go into request URLs unescaped, so replace every character that
+// isn't safe there. Writing it as ~<hex>~ keeps different names different.
+const escapeProfileName = (profile: string) =>
+  profile.replace(
+    /[^\p{L}\p{M}\p{N} ._-]/gu,
+    (char) => `~${char.codePointAt(0)!.toString(16)}~`,
+  )
+
+// A named profile gets its own bucket. The server only extends a bucket's latest
+// event, so profiles that share a bucket cut each other's events to 0 s (#291).
+export const getBucketId = async (profile?: string): Promise<string> => {
   await hostnameLookup
   const browser = await getBrowser()
   const hostname = await getHostname()
+  if (profile) {
+    // "~" can't be in a hostname (the settings page refuses it too), so this
+    // never equals another device's bucket id.
+    return `aw-watcher-web-${browser}_${hostname ?? ''}~${escapeProfileName(profile)}`
+  }
   if (hostname !== undefined) {
     return `aw-watcher-web-${browser}_${hostname}`
   } else {

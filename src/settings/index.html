@@ -49,8 +49,8 @@
           type="text"
           id="hostname"
           name="hostname"
-          pattern="[^\/\\?#%]*"
-          title="Any name without / \ ? # or %"
+          pattern="[^\/\\?#%~]*"
+          title="Any name without / \ ? # % or ~"
           placeholder="Asked from ActivityWatch"
         />
         <small>Leave blank to use the name ActivityWatch knows.</small>
@@ -69,8 +69,9 @@
           maxlength="64"
         />
         <small
-          >Added to events as <code>data.profile</code>. Leave blank for the
-          default profile.</small
+          >Gives this profile its own bucket and is added to events as
+          <code>data.profile</code>. Leave blank for the default profile. Use a
+          different name in each profile.</small
         >
       </div>
 
@@ -212,8 +213,9 @@
         <small>
           Counts, since local midnight, the time this browser's window was in
           front with the site open while you were not away, as the web UI does.
-          Needs the window and AFK watchers. Includes all profiles sharing this
-          browser and hostname. Asked when the popup opens. Off by default.
+          Needs the window and AFK watchers. With a profile name, counts this
+          profile only; without one, all profiles that have no name. Asked when
+          the popup opens. Off by default.
         </small>
       </div>
 

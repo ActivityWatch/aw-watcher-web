@@ -368,7 +368,7 @@ async function heartbeat(
       )
       await sendHeartbeat(
         client,
-        await getBucketId(),
+        await getBucketId(previousData.profile as string | undefined),
         new Date(now.getTime() - 1),
         previousData,
         MERGE_WINDOW_IN_SECONDS,
@@ -444,7 +444,8 @@ async function heartbeat(
     )
     await sendHeartbeat(
       client,
-      await getBucketId(),
+      // The previous data's own profile: the name may have changed since.
+      await getBucketId(previousData.profile as string | undefined),
       new Date(now.getTime() - 1),
       previousData,
       MERGE_WINDOW_IN_SECONDS,
@@ -454,7 +455,7 @@ async function heartbeat(
   console.debug(`Sending heartbeat: ${formatHeartbeatLogData(data)}`)
   await sendHeartbeat(
     client,
-    await getBucketId(),
+    await getBucketId(profile),
     now,
     data,
     previousData === null || previousExcluded ? 0 : MERGE_WINDOW_IN_SECONDS,

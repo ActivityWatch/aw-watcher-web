@@ -10,6 +10,12 @@ audible state, and incognito state. Without it, ActivityWatch can usually only
 see the browser window title from desktop window watchers. A change in the active
 tab's audible state triggers a heartbeat.
 
+The `focused` field says whether a window of this browser had keyboard focus.
+Tabs are recorded either way. A change of focus triggers a heartbeat. Browsers
+don't report every change: Chromium-based ones also check every 5 seconds,
+others record it with the next regular heartbeat. The field is omitted where the
+browser can't tell, as on Firefox for Android.
+
 Grouped tabs can include optional `tab_group` (the group name, including an empty
 name) and `tab_group_color` fields. This needs the `tabGroups` permission, which
 the extension does not currently request, so no browser records them today: Chrome

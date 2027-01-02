@@ -189,6 +189,10 @@ export const getHeartbeatData = (
         ? null
         : (heartbeatData as HeartbeatData | null | undefined),
     )
+export const getHeartbeatAt = (): Promise<number | undefined> =>
+  browser.storage.local
+    .get('heartbeatAt')
+    .then(({ heartbeatAt }) => (heartbeatAt ?? undefined) as number | undefined)
 export const setHeartbeatData = (
   heartbeatData: HeartbeatData | null,
   at?: Date,

@@ -14,6 +14,7 @@ import {
   getCaptureExclusions,
   getStripUrlPath,
   getEnabled,
+  getHeartbeatAt,
   getHeartbeatData,
   getProfileName,
   getReferrerEnabled,
@@ -302,6 +303,23 @@ function formatHeartbeatLogData(data: IEvent['data']) {
     .join(', ')
 }
 
+// When this browser was last known to have focus.
+let focusSeenAt: Date | undefined
+
+// Whether a window of this browser has keyboard focus. Undefined where nothing
+// can tell: Firefox for Android has no windows API, and the call fails while no
+// window is open.
+async function getBrowserFocused(): Promise<boolean | undefined> {
+  try {
+    const focused = (await browser.windows?.getLastFocused())?.focused
+    if (focused) focusSeenAt = new Date()
+    return focused
+  } catch (e) {
+    console.debug('Could not ask for the focused window', e)
+    return undefined
+  }
+}
+
 // Chromium adds groupId to Tab objects, but webextension-polyfill's types omit it.
 type TabWithGroup = browser.Tabs.Tab & { groupId?: number }
 
@@ -320,6 +338,7 @@ async function heartbeat(
   client: AWClient,
   tab: HeartbeatTab | undefined,
   tabCount: number,
+  focused: boolean | undefined,
   now: Date,
 ): Promise<boolean> {
   const enabled = await getEnabled()
@@ -339,6 +358,24 @@ async function heartbeat(
   }
 
   const exclusions = await getCaptureExclusions()
+  const previousData = await getHeartbeatData(now)
+  // A loss of focus is noticed late. Record it from when focus was last seen,
+  // so that no focused time is added that may not have happened.
+  let changedAt = now
+  let closePrevious = true
+  if (previousData?.focused && focused === false) {
+    const previousAt = await getHeartbeatAt()
+    // focusSeenAt is gone after a restart of the background script, and newer
+    // than this sample if focus came back while it waited in the queue. Only
+    // the last heartbeat is certain then.
+    const seenAt =
+      focusSeenAt && focusSeenAt < now ? focusSeenAt.getTime() : previousAt
+    if (seenAt !== undefined && seenAt < now.getTime())
+      changedAt = new Date(seenAt)
+    // The previous event reaches previousAt already. A heartbeat before the
+    // start of an event is not merged into it, but stored as a row of its own.
+    closePrevious = previousAt === undefined || previousAt < changedAt.getTime()
+  }
   if (isCaptureExcluded(tab.url, exclusions)) {
     // Close the previous event before the gap. Without this, the last
     // heartbeat for the permitted page stays at its previous timestamp and
@@ -352,16 +389,18 @@ async function heartbeat(
     // `timestamp <= last.timestamp + last.duration + pulsetime`, and then sets
     // `last.duration = timestamp - last.timestamp` (see
     // `aw_transform.heartbeats.heartbeat_merge` in aw-core). Sending at
-    // `now - 1` therefore ends the permitted event one millisecond before the
-    // switch; the window never extends it into the excluded interval. Passing
-    // 0 here would make the merge fail and insert a duplicate zero-duration
-    // event instead.
-    const previousData = await getHeartbeatData(now)
+    // `changedAt - 1` therefore ends the permitted event before the switch; the
+    // window never extends it into the excluded interval. Passing 0 here would
+    // make the merge fail and insert a duplicate zero-duration event instead.
     // Persist the gap before network work: a failed close must not leave the
     // old page available to replay across later excluded samples. Even a
     // return to the same URL must start a fresh pulse.
     await setHeartbeatData(null)
-    if (previousData && !isExcludedEvent(previousData, exclusions)) {
+    if (
+      previousData &&
+      closePrevious &&
+      !isExcludedEvent(previousData, exclusions)
+    ) {
       prepareRememberedEvent(previousData, exclusions, await getStripUrlPath())
       console.debug(
         `Sending closing heartbeat before exclusion: ${formatHeartbeatLogData(previousData)}`,
@@ -369,7 +408,7 @@ async function heartbeat(
       await sendHeartbeat(
         client,
         await getBucketId(),
-        new Date(now.getTime() - 1),
+        new Date(changedAt.getTime() - 1),
         previousData,
         MERGE_WINDOW_IN_SECONDS,
       )
@@ -408,6 +447,7 @@ async function heartbeat(
     incognito,
     tabCount: tabCount,
   }
+  if (focused !== undefined) data.focused = focused
   // Only set for users who named their profile, so the default case adds
   // nothing to event size.
   const profile = await getProfileName()
@@ -429,7 +469,6 @@ async function heartbeat(
     data.tab_group = group.title
     data.tab_group_color = group.color
   }
-  const previousData = await getHeartbeatData(now)
   // Match the exclusions before stripping: a URL-prefix rule needs the path.
   const previousExcluded = isExcludedEvent(previousData, exclusions)
   // What the server holds. If a setting changed it below, the next heartbeat
@@ -438,14 +477,19 @@ async function heartbeat(
   if (previousData) {
     prepareRememberedEvent(previousData, exclusions, stripUrlPath)
   }
-  if (previousData && !previousExcluded && !deepEqual(previousData, data)) {
+  if (
+    previousData &&
+    closePrevious &&
+    !previousExcluded &&
+    !deepEqual(previousData, data)
+  ) {
     console.debug(
       `Sending heartbeat for previous data: ${formatHeartbeatLogData(previousData)}`,
     )
     await sendHeartbeat(
       client,
       await getBucketId(),
-      new Date(now.getTime() - 1),
+      new Date(changedAt.getTime() - 1),
       previousData,
       MERGE_WINDOW_IN_SECONDS,
       deepEqual(storedData, previousData),
@@ -455,11 +499,23 @@ async function heartbeat(
   await sendHeartbeat(
     client,
     await getBucketId(),
-    now,
+    changedAt,
     data,
     previousData === null || previousExcluded ? 0 : MERGE_WINDOW_IN_SECONDS,
     deepEqual(storedData, data),
   )
+  // A backdated event has to reach the present: the next heartbeat can be too
+  // far from its start to merge.
+  if (changedAt < now) {
+    await sendHeartbeat(
+      client,
+      await getBucketId(),
+      now,
+      data,
+      MERGE_WINDOW_IN_SECONDS,
+      true,
+    )
+  }
   await setHeartbeatData(data, now)
   return true
 }
@@ -481,7 +537,7 @@ function snapshotTab(tab: TabWithGroup, isUpdate = false): HeartbeatTab {
   }
 }
 
-// Start the tab and tab-count lookups when the event fires, not when its queued
+// Start the tab, tab-count and focus lookups when the event fires, not when its queued
 // task runs. While the server is slow or down, sendHeartbeat's retries hold the
 // queue, so a task can run long after its event; reading the tab then would
 // attach the tab active at that later moment to the event's timestamp (#284).
@@ -492,6 +548,7 @@ function lookupTabAtEventTime(tab: Promise<TabWithGroup | undefined>) {
     // After the tab's own lookup, so that tabs closing together with it are
     // counted out: a number from halfway would make an event of its own.
     tab.then(getTabCount),
+    getBrowserFocused(),
   ])
   // Awaited inside the queued task; avoid an unhandled rejection until then.
   lookup.catch(() => undefined)
@@ -515,34 +572,48 @@ function queueHeartbeat(task: () => Promise<void>) {
   return queuedHeartbeat
 }
 
-export const sendInitialHeartbeat = async (client: AWClient) => {
+export const sendInitialHeartbeat = (client: AWClient) =>
+  sendActiveTabHeartbeat(client, 'startup')
+
+// For events that name no tab.
+async function sendActiveTabHeartbeat(client: AWClient, reason: string) {
   const now = new Date()
+  const lookup = lookupTabAtEventTime(getActiveWindowTab())
   await queueHeartbeat(async () => {
-    const activeWindowTab = await getActiveWindowTab()
-    const tabCount = await getTabCount()
-    console.debug('Sending initial heartbeat')
-    await heartbeat(
-      client,
-      activeWindowTab && snapshotTab(activeWindowTab),
-      tabCount,
-      now,
-    )
+    const [activeWindowTab, tabCount, focused] = await lookup
+    if (!activeWindowTab) return
+    console.debug(`Sending heartbeat for ${reason}`)
+    await heartbeat(client, activeWindowTab, tabCount, focused, now)
   })
 }
 
 export const heartbeatAlarmListener =
   (client: AWClient) => async (alarm: browser.Alarms.Alarm) => {
     if (alarm.name !== config.heartbeat.alarmName) return
-
-    const now = new Date()
-    const lookup = lookupTabAtEventTime(getActiveWindowTab())
-    await queueHeartbeat(async () => {
-      const [activeWindowTab, tabCount] = await lookup
-      if (!activeWindowTab) return
-      console.debug('Sending heartbeat for alarm')
-      await heartbeat(client, activeWindowTab, tabCount, now)
-    })
+    await sendActiveTabHeartbeat(client, 'alarm')
   }
+
+let checkingFocus = false
+
+// Sends a heartbeat only if the focus is not what the last one recorded, so that
+// asking often doesn't split events on a ticking title (#304).
+export const checkFocus = async (client: AWClient) => {
+  // While a slow server holds the queue, checks would pile up behind it and
+  // then each send the same change.
+  if (checkingFocus) return
+  checkingFocus = true
+  try {
+    // A queued heartbeat may be about to record the change.
+    await heartbeatQueue
+    const recorded = (await getHeartbeatData(new Date()))?.focused
+    const focused = await getBrowserFocused()
+    if (recorded === undefined || focused === undefined) return
+    if (focused !== recorded)
+      await sendActiveTabHeartbeat(client, 'focus check')
+  } finally {
+    checkingFocus = false
+  }
+}
 
 export const tabActivatedListener =
   (client: AWClient) =>
@@ -554,11 +625,29 @@ export const tabActivatedListener =
     startTitleContext(activeInfo.tabId, now)
     const lookup = lookupTabAtEventTime(getTab(activeInfo.tabId))
     await queueHeartbeat(async () => {
-      const [tab, tabCount] = await lookup
+      const [tab, tabCount, focused] = await lookup
       console.debug('Sending heartbeat for tab activation')
-      await heartbeat(client, tab, tabCount, now)
+      await heartbeat(client, tab, tabCount, focused, now)
     })
   }
+
+// Chromium can report "no window" on the way from one of its windows to another,
+// so let the focus settle before asking.
+const FOCUS_SETTLE_MS = 200
+let focusTimer: ReturnType<typeof setTimeout> | undefined
+
+// What to record is asked for once the focus has settled, but a loss happened by
+// the time the event arrived. The event does not always come (Brave, when the app
+// is hidden), which checkFocus makes up for.
+export const windowFocusChangedListener = (client: AWClient) => () => {
+  focusSeenAt = new Date()
+  clearTimeout(focusTimer)
+  focusTimer = setTimeout(() => {
+    sendActiveTabHeartbeat(client, 'focus change').catch((err) =>
+      console.error('Could not record a focus change:', err),
+    )
+  }, FOCUS_SETTLE_MS)
+}
 
 // A live-updating <title> (price tickers, timers, unread counters) changes every
 // second or two, and each change splits the event. Send at most one title-only
@@ -670,10 +759,11 @@ export const tabUpdatedListener =
 
     const titleContext = getTitleContext(tabId)
 
-    // Resolve foreground eligibility and tab count at event time, even if a
-    // send holds the queue.
+    // Resolve foreground eligibility, tab count and focus at event time, even if
+    // a send holds the queue.
     const activeTabId = getActiveWindowTab().then((activeTab) => activeTab?.id)
     const tabCount = activeTabId.then(getTabCount)
+    const focused = getBrowserFocused()
     // A paused event can be dropped without ever awaiting these lookups.
     activeTabId.catch(() => undefined)
     tabCount.catch(() => undefined)
@@ -683,7 +773,13 @@ export const tabUpdatedListener =
       if (limited && throttled()) return
 
       console.debug('Sending heartbeat for tab update')
-      const sent = await heartbeat(client, tabSnapshot, await tabCount, now)
+      const sent = await heartbeat(
+        client,
+        tabSnapshot,
+        await tabCount,
+        await focused,
+        now,
+      )
       // Only a title that was sent holds back the next ones. An update without
       // a title, or while paused, must not suppress the real title (#306).
       if (titleOnly && sent)
